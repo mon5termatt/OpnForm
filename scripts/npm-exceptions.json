@@ -1,0 +1,63 @@
+{
+  "affectedPackages": [
+    "@janniks/vue3-katex",
+    "@nuxt/nitro-server",
+    "@nuxt/vite-builder",
+    "@nuxt/vite-server",
+    "@nuxtjs/sitemap",
+    "@rollup/plugin-node-resolve",
+    "braces",
+    "deepmerge",
+    "fast-glob",
+    "globby",
+    "listhen",
+    "micromatch",
+    "nitropack",
+    "nuxt",
+    "nuxt-site-config",
+    "nuxtseo-shared",
+    "quill",
+    "vue-notion"
+  ],
+  "exceptions": [
+    {
+      "package": "deepmerge",
+      "advisory": "https://github.com/advisories/GHSA-gcqx-w48m-w2h4",
+      "version": "4.3.1",
+      "severity": "low",
+      "nodes": [
+        "node_modules/deepmerge"
+      ],
+      "reviewed": "2026-10-28",
+      "expires": "2026-11-06",
+      "reason": "Rollup's node-resolve merges only package-owned defaults. vue-notion is used for first-party legal pages with KaTeX disabled and no user-supplied merge options. No patched upstream release; review again before expiry.",
+      "upstreamLatest": "4.3.1"
+    },
+    {
+      "package": "braces",
+      "advisory": "https://github.com/advisories/GHSA-vfj7-8cjw-p6xm",
+      "version": "3.0.3",
+      "severity": "high",
+      "nodes": [
+        "node_modules/braces"
+      ],
+      "reviewed": "2026-10-23",
+      "expires": "2026-11-06",
+      "reason": "Untrusted brace patterns are not forwarded to Nitro glob tooling by application routes. No patched upstream release; review again before expiry.",
+      "upstreamLatest": "3.0.3"
+    },
+    {
+      "package": "quill",
+      "advisory": "https://github.com/advisories/GHSA-v3m3-f69x-jf25",
+      "version": "2.0.3",
+      "severity": "low",
+      "nodes": [
+        "node_modules/quill"
+      ],
+      "reviewed": "2026-10-23",
+      "expires": "2026-11-06",
+      "reason": "No upstream fixed release. Default formats exclude formula/video; HTML export is additionally sanitized with DOMPurify and real-Quill regression tests.",
+      "upstreamLatest": "2.0.3"
+    }
+  ]
+}

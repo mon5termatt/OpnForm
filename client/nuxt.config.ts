@@ -10,13 +10,45 @@ const buildDir = process.env.NUXT_BUILD_DIR
 const viteCacheDir = process.env.NUXT_VITE_CACHE_DIR
 
 export default defineNuxtConfig({
+  // Keep the existing app paths while using Nuxt 4 runtime behavior.
+  srcDir: '.',
+  dir: { app: 'app' },
   loglevel: process.env.NUXT_LOG_LEVEL || 'info',
   devtools: {enabled: isDevtoolsEnabled},
-  ...(buildDir ? {buildDir} : {}),
+  buildDir: buildDir || '.nuxt',
   ...(viteCacheDir ? {vite: {cacheDir: viteCacheDir}} : {}),
   css: ['~/css/app.css'],
+  nitro: { awsAmplify: { runtime: 'nodejs24.x' }, compressPublicAssets: { gzip: true, brotli: true } },
+  routeRules: {
+      '/_nuxt/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+      '/_nuxt/builds/latest.json': { headers: { 'cache-control': 'no-store' } },
+      '/fonts/**': { headers: { 'cache-control': 'public, max-age=3600' } },
+      '/img/**': { headers: { 'cache-control': 'public, max-age=3600' } },
+  },
+  content: {
+    experimental: { sqliteConnector: 'native' },
+  },
+  // Process component styles as well as Nuxt UI's global Tailwind entry.
+  postcss: { plugins: { '@tailwindcss/postcss': {} } },
 
   hooks: {
+      'vite:extendConfig': (config, { isClient }) => {
+          if (!isClient) return
+          config.build ||= {}
+          config.build.rolldownOptions ||= {}
+          config.build.rolldownOptions.output = {
+              ...config.build.rolldownOptions.output,
+              codeSplitting: {
+                  groups: [{
+                      name: 'shared-runtime',
+                      // Consolidate common library code without pulling in optional app modules.
+                      test: /node_modules\/(?:@vue\/|vue\/|vue-router\/|pinia\/|@vueuse\/|@unhead\/|unhead\/|@tanstack\/|reka-ui\/|defu\/|destr\/|ufo\/|ofetch\/|h3\/|unctx\/|hookable\/|klona\/|tailwind-variants\/|tailwind-merge\/)/,
+                      minShareCount: 20,
+                      includeDependenciesRecursively: false,
+                  }],
+              },
+          }
+      },
       'build:manifest': (manifest) => {
           // Nuxt follows every dynamicImports edge while generating resource hints,
           // including all route middleware, locales and optional form/editor code.
@@ -33,12 +65,13 @@ export default defineNuxtConfig({
       '@pinia/nuxt', 
       '@vueuse/nuxt', 
       '@nuxtjs/sitemap',
+      '@nuxt/content',
       '@nuxt/ui', 
       'nuxt-utm', 
       '@nuxtjs/i18n',
       '@nuxt/icon', 
       ...(isE2EMode ? [] : ['@sentry/nuxt/module']),
-      '@zadigetvoltaire/nuxt-gtm',
+      '~/modules/ui-locale-chunks.js',
   ],
 
   // Skip plugin initialization during tests
@@ -88,7 +121,6 @@ export default defineNuxtConfig({
         { code: 'zh', name: 'Chinese', iso: 'zh-CN', file: 'zh.json' },
       ],
       defaultLocale: 'en',
-      lazy: true,
       langDir: 'lang/',
       strategy: 'no_prefix',
       detectBrowserLanguage: {
@@ -98,27 +130,28 @@ export default defineNuxtConfig({
 
   experimental: {
       inlineRouteRules: true,
+      defaults: { nuxtLink: { prefetchOn: { visibility: false, interaction: true } } },
       emitRouteChunkError: 'manual'
   },
 
   sentry: {
-      sourceMapsUploadOptions: {
-          authToken: process.env.SENTRY_AUTH_TOKEN,
-          org: "opnform",
-          project: "opnform-vue",
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      org: 'opnform',
+      project: 'opnform-vue',
+      sourcemaps: {
+          disable: !process.env.SENTRY_AUTH_TOKEN,
+          filesToDeleteAfterUpload: ['./.output/public/**/*.map', './.nuxt/dist/client/**/*.map'],
       },
-      unstable_sentryBundlerPluginOptions: {
-          bundleSizeOptimizations: {
-              excludeDebugStatements: true,
-              excludeTracing: true,
-              excludeReplayShadowDom: true,
-              excludeReplayIframe: true,
-              excludeReplayWorker: true,
-          },
+      bundleSizeOptimizations: {
+          excludeDebugStatements: true,
+          excludeTracing: true,
+          excludeReplayShadowDom: true,
+          excludeReplayIframe: true,
+          excludeReplayWorker: true,
       },
   },
 
-  sourcemap: { client: 'hidden' },
+  sourcemap: { client: process.env.SENTRY_AUTH_TOKEN ? 'hidden' : false },
 
   gtag: {
       id: process.env.NUXT_PUBLIC_GOOGLE_ANALYTICS_CODE,
@@ -168,9 +201,11 @@ export default defineNuxtConfig({
   },
 
   icon: {
+      // Keep Nuxt's icon endpoint outside /api, which proxies route to Laravel.
+      localApiEndpoint: '/_nuxt_icon',
       // Managed E2E worktrees place buildDir outside client/node_modules, so
       // locally-installed JSON collections cannot be resolved at runtime there.
-      serverBundle: (isE2EMode || buildDir) ? 'remote' : 'auto',
+      serverBundle: (isE2EMode || buildDir) ? 'remote' : { externalizeIconsJson: true },
       customCollections: [
           {
               prefix: 'opnform',

@@ -58,23 +58,23 @@ if (config('app.self_hosted')) {
 Route::middleware('mcp.enabled')->group(function () {
     Route::prefix('agent-drafts')->name('agent-drafts.')->middleware('mcp.guest-drafts')->group(function () {
         Route::get('/preview/{draft}', [AgentFormDraftController::class, 'preview'])
-            ->withoutMiddleware('throttle:100,1')
+            ->withoutMiddleware('throttle:internal-api')
             ->middleware(['signed', 'throttle:agent-draft-preview'])
             ->name('preview');
         Route::post('/handoff/consume', [AgentFormDraftController::class, 'consume'])
-            ->withoutMiddleware('throttle:100,1')
+            ->withoutMiddleware('throttle:internal-api')
             ->middleware('throttle:agent-draft-handoff')
             ->name('handoff.consume');
         Route::get('/editor/current', [AgentFormDraftController::class, 'current'])
-            ->withoutMiddleware('throttle:100,1')
+            ->withoutMiddleware('throttle:internal-api')
             ->middleware('throttle:agent-draft-editor')
             ->name('editor.current');
         Route::put('/editor/current', [AgentFormDraftController::class, 'replace'])
-            ->withoutMiddleware('throttle:100,1')
+            ->withoutMiddleware('throttle:internal-api')
             ->middleware('throttle:agent-draft-editor')
             ->name('editor.replace');
         Route::post('/editor/claim', [AgentFormDraftController::class, 'claim'])
-            ->withoutMiddleware('throttle:100,1')
+            ->withoutMiddleware('throttle:internal-api')
             ->middleware(['auth.multi', 'throttle:30,1'])
             ->name('editor.claim');
     });
@@ -216,6 +216,7 @@ Route::group(['middleware' => 'auth.multi'], function () {
                     '/forms',
                     [FormController::class, 'index']
                 )->name('forms.index');
+                Route::get('/custom-domains/verification', [WorkspaceController::class, 'customDomainVerification'])->name('custom-domain-verification');
                 Route::put('/custom-domains', [WorkspaceController::class, 'saveCustomDomain'])->name('save-custom-domains');
                 Route::put('/email-settings', [WorkspaceController::class, 'saveEmailSettings'])->name('save-email-settings');
                 Route::put('/custom-code-settings', [WorkspaceController::class, 'saveCustomCodeSettings'])->name('save-custom-code-settings');
@@ -258,16 +259,16 @@ Route::group(['middleware' => 'auth.multi'], function () {
                 Route::get('/{submission_id}', [FormSubmissionController::class, 'fetch'])->name('fetch');
                 Route::put('/{submission_id}', [FormSubmissionController::class, 'update'])->name('update');
                 Route::post('/export', [FormSubmissionController::class, 'export'])
-                    ->withoutMiddleware(['throttle:100,1'])
+                    ->withoutMiddleware(['throttle:internal-api'])
                     ->middleware('throttle:export')
                     ->name('export');
                 Route::get('/export/status/{jobId}', [FormSubmissionController::class, 'exportStatus'])
-                    ->withoutMiddleware(['throttle:100,1'])
+                    ->withoutMiddleware(['throttle:internal-api'])
                     ->middleware('throttle:export-status')
                     ->name('export.status');
                 Route::get('/file/{filename}', [FormSubmissionController::class, 'submissionFile'])
-                    ->middleware('signed:relative')
-                    ->withoutMiddleware(['auth.multi'])
+                    ->middleware(['signed:relative', 'throttle:submission-files'])
+                    ->withoutMiddleware(['auth.multi', 'throttle:internal-api'])
                     ->name('file');
                 Route::delete('/{submission_id}', [FormSubmissionController::class, 'destroy'])->name('destroy');
                 Route::post('/multi', [FormSubmissionController::class, 'destroyMulti'])->name('destroy-multi');
@@ -324,11 +325,17 @@ Route::group(['middleware' => 'auth.multi'], function () {
                 '/{form}/integrations/{integrationid}/events',
                 [FormIntegrationsEventController::class, 'index']
             )->name('integrations.events');
+            Route::post(
+                '/{form}/integrations/{integrationid}/events/{event}/retry',
+                [FormIntegrationsEventController::class, 'retry']
+            )->whereNumber(['integrationid', 'event'])
+                ->middleware('throttle:integration-retries')->name('integrations.events.retry');
 
             // PDF Templates
             Route::prefix('/{form}/pdf-templates')->name('pdf-templates.')->group(function () {
                 Route::get('/', [PdfTemplateController::class, 'index'])->name('index');
                 Route::post('/', [PdfTemplateController::class, 'store'])->name('store');
+                Route::post('/{pdfTemplate}/duplicate', [PdfTemplateController::class, 'duplicate'])->name('duplicate');
                 Route::get('/{pdfTemplate}', [PdfTemplateController::class, 'show'])->name('show');
                 Route::put('/{pdfTemplate}', [PdfTemplateController::class, 'update'])->name('update');
                 Route::delete('/{pdfTemplate}', [PdfTemplateController::class, 'destroy'])->name('destroy');
@@ -572,4 +579,4 @@ Route::get('caddy/ask-certificate/{secret?}', [\App\Http\Controllers\CaddyContro
     ->name('caddy.ask')->middleware(\App\Http\Middleware\CaddyRequestMiddleware::class);
 
 Route::post('/aws/sns/ses/integration-events', \App\Http\Controllers\Integrations\SesIntegrationFeedbackController::class)
-    ->withoutMiddleware(['throttle:100,1', 'throttle:150,1', 'throttle:api']);
+    ->withoutMiddleware(['throttle:internal-api', 'throttle:150,1', 'throttle:api']);

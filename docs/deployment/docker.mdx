@@ -118,6 +118,11 @@ timeouts to a Cloudflare or public IP on port 3000, this is the cause.
 
 After deployment, OpnForm will automatically redirect you to a setup page where you can create your admin account. Simply visit `http://localhost` and you'll be guided through the setup process.
 
+After you create the admin account, setup is complete. Reloading the dashboard
+should keep you in the application without restarting any containers. While
+setup is pending, the frontend checks the API's setup status on each page load;
+after completion, normal server-side feature-flag caching resumes.
+
 <Note>
     Public registration is disabled in the self-hosted version after setup is
     complete. Use the admin account to invite additional users. Free
@@ -252,6 +257,17 @@ docker compose ps
 
 ## Troubleshooting
 
+### Missing icons in the admin area
+
+Runtime icons are served by the Nuxt client at `/_nuxt_icon/`. If you use a
+custom reverse proxy, forward this path to the client on port 3000, alongside
+other frontend requests. Keep `/api/` routed to Laravel. The bundled ingress
+already handles this routing.
+
+If icon requests still use `/api/_nuxt_icon/`, update your client image to a
+release containing the endpoint fix and reload the page. If you build your own
+image, rebuild the client after updating `client/nuxt.config.ts`.
+
 ### Container Issues
 
 If containers aren't starting:
@@ -350,3 +366,15 @@ ingress port mapping from `80:80` to another host port, such as `8800:80`.
 See [GitHub issue #1005](https://github.com/OpnForm/OpnForm/issues/1005) for a
 working Synology Container Manager configuration and its troubleshooting
 history.
+
+## Direct object-storage uploads
+
+S3-compatible uploads use the application's AWS SDK without `laravel/vapor-core`.
+The compatibility endpoint `POST /vapor/signed-storage-url` is unchanged, including
+temporary keys, ACLs, upload metadata and response headers. Signatures expire
+after five minutes by default; adjust
+`filesystems.signed_storage_url_expires_after` in `api/config/filesystems.php`
+if needed. Local-disk uploads continue to use `/upload-file`.
+
+The old `api/vapor.yml` configurations require restoring the Vapor runtime
+dependency before they can be used for deployments.

@@ -76,6 +76,7 @@ There are dedicated configuration pages available for more detailed setup instru
 | `OAUTH_ENABLED`                  | Enables the delegated OAuth 2.1 infrastructure. Defaults to `true`; set it to `false` only when you need to disable OAuth routes independently of the MCP setting. |
 | `OAUTH_ACCESS_TOKEN_TTL`         | Passport access token lifetime in minutes. Defaults to `10080` (7 days) and does not change the first-party JWT lifetime. |
 | `OAUTH_REFRESH_TOKEN_TTL_DAYS`   | Passport refresh token lifetime in days. Defaults to `30`. |
+| `PUBLIC_UPLOADS_MAX_FILE_SIZE` | Maximum temporary file size in bytes for local uploads through `/upload-file`. Defaults to `50000000` (50 MB). Workspace and field limits still apply when submitting a response. |
 | `PUBLIC_UPLOADS_RATE_LIMIT_PER_MINUTE` | Maximum public upload requests allowed per client IP or authenticated user per route each minute. Defaults to `30`.                                                                 |
 | `PUBLIC_UPLOADS_RATE_LIMIT_PER_HOUR`   | Maximum public upload requests allowed per client IP or authenticated user per route each hour. Defaults to `300`.                                                                  |
 | `OIDC_FORCE_LOGIN`               | When set to `true`, password-based authentication is disabled and users must authenticate via OIDC SSO. See [Force Login Mode](../configuration/oidc-sso#7-force-login-mode) for details. |
@@ -133,6 +134,8 @@ OAuth integrations enable user authentication and third-party service connection
 | `PHP_POST_MAX_SIZE`       | Maximum size of POST data that PHP will accept.     |
 
 These PHP configuration variables are particularly important when handling file uploads and processing large amounts of data. If any of these variables are not set, PHP will use its default values from the php.ini configuration. When using Docker, these values are set in the docker-compose.yml file. For non-Docker installations, you'll need to configure these values in your PHP configuration (php.ini) file.
+
+For local file storage, `/upload-file` accepts temporary uploads up to `PUBLIC_UPLOADS_MAX_FILE_SIZE` (50 MB by default). If your workspace allows larger attachments, increase this value and ensure PHP and your reverse proxy accept the larger request, including multipart overhead. This setting does not change direct S3 uploads. Form assets, such as logos and cover images, retain their separate 5 MB limit.
 
 ### Database Configuration Environment Variables
 
@@ -196,7 +199,11 @@ MCP is disabled by default on self-hosted instances. Enable it from **Settings â
 | `NUXT_PUBLIC_H_CAPTCHA_SITE_KEY`  | Site key for hCaptcha integration on the front-end.                                                                                                                                                                                                                                                                                              |
 | `NUXT_PUBLIC_RE_CAPTCHA_SITE_KEY` | Site key for reCAPTCHA integration on the front-end.                                                                                                                                                                                                                                                                                             |
 | `NUXT_API_SECRET`                 | Shared secret key between Nuxt and Laravel backend.                                                                                                                                                                                                                                                                                              |
-| `NUXT_PUBLIC_ROOT_REDIRECT_URL`   | Permanently redirects users visiting the root path (/), /integrations, or any non-existent (404) page to the specified URL. This effectively "hides" OpnForm's public pages while keeping forms and admin functionality accessible. See [Subdomain Redirect Configuration](../configuration/subdomain-redirect) for detailed setup and examples. |
+| `NUXT_PUBLIC_ROOT_REDIRECT_URL`   | Redirects the self-hosted welcome page and unknown pages (HTTP 301), plus marketing pages (HTTP 302), to your website. Forms and application pages remain accessible. See [Subdomain Redirect Configuration](../configuration/subdomain-redirect). |
+| `NUXT_PUBLIC_SELF_HOSTED_NAME` | Name displayed on the self-hosted welcome page and navigation; defaults to `OpnForm`. |
+| `NUXT_PUBLIC_SELF_HOSTED_LOGO_URL` | Absolute HTTP(S) URL for the self-hosted instance logo. |
+| `NUXT_PUBLIC_SELF_HOSTED_PRIVACY_POLICY_URL` | Organization privacy policy URL for self-hosted visitors. |
+| `NUXT_PUBLIC_SELF_HOSTED_TERMS_URL` | Organization terms URL for self-hosted visitors. |
 
 import CloudVersion from "/snippets/cloud-version.mdx";
 
