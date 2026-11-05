@@ -35,6 +35,12 @@ return [
         ],
     ],
     'form_summary_rate_limit_per_minute' => (int) env('FORM_SUMMARY_RATE_LIMIT_PER_MINUTE', 30),
+    'export' => [
+        // Exports above this count use the async queue + temporary download URL.
+        // Self-hosted reverse proxies often break those 0-byte "Server problem" downloads,
+        // so keep the sync threshold high enough for typical production forms.
+        'sync_threshold' => (int) env('EXPORT_SYNC_THRESHOLD', 5000),
+    ],
     'webhooks' => [
         'allow_private_urls' => env('WEBHOOKS_ALLOW_PRIVATE_URLS', false),
     ],

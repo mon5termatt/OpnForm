@@ -12,7 +12,7 @@ use Vinkla\Hashids\Facades\Hashids;
 
 class FormExportService
 {
-    public const SYNC_EXPORT_THRESHOLD = 1000;
+    public const SYNC_EXPORT_THRESHOLD = 5000;
 
     public const CACHE_KEY_PREFIX = 'form_export_job';
 
@@ -33,8 +33,9 @@ class FormExportService
     public function shouldExportAsync(Form $form, ?int $submissionCount = null): bool
     {
         $count = $submissionCount ?? $form->submissions()->count();
+        $threshold = max(1, (int) config('opnform.export.sync_threshold', self::SYNC_EXPORT_THRESHOLD));
 
-        return $count > self::SYNC_EXPORT_THRESHOLD;
+        return $count > $threshold;
     }
 
     /**
@@ -85,10 +86,6 @@ class FormExportService
         // Add status column if partial submissions are enabled
         if ($form->enable_partial_submissions) {
             $filteredData['status'] = $submission->status === FormSubmission::STATUS_PARTIAL ? 'In Progress' : 'Completed';
-        }
-
-        if (isset($displayColumns['ip_address']) && $displayColumns['ip_address'] === true) {
-            $filteredData['ip_address'] = $submission->meta['ip_address'] ?? '';
         }
 
         return $filteredData;
