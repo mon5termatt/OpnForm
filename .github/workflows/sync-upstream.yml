@@ -88,20 +88,50 @@ jobs:
         if: steps.target.outputs.already_synced != 'true'
         id: merge
         run: |
+          TARGET_TAG="${{ steps.target.outputs.target_tag }}"
           set +e
-          git merge "${{ steps.target.outputs.target_tag }}" \
-            -m "Merge upstream OpnForm ${{ steps.target.outputs.target_tag }} into license-bypass."
+          git merge "$TARGET_TAG" \
+            -m "Merge upstream OpnForm ${TARGET_TAG} into license-bypass."
           status=$?
           set -e
-          if [ $status -ne 0 ]; then
-            CONFLICTS=$(git diff --name-only --diff-filter=U | paste -sd, -)
+
+          if [ $status -eq 0 ]; then
+            # Still refresh README so upstream docs land below the fork letter.
+            chmod +x scripts/merge-fork-readme.sh
+            scripts/merge-fork-readme.sh "$TARGET_TAG"
+            if ! git diff --quiet -- README.md; then
+              git add README.md
+              git commit -m "Refresh README: keep fork letter, append upstream ${TARGET_TAG} docs."
+            fi
+            echo "merge_failed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CONFLICTS=$(git diff --name-only --diff-filter=U || true)
+          echo "Merge conflicts before auto-resolve:"
+          printf '%s\n' "$CONFLICTS"
+
+          # README conflicts are expected on this fork: keep our letter/snippets
+          # and append the upstream README below the markers.
+          if printf '%s\n' "$CONFLICTS" | grep -qx 'README.md'; then
+            chmod +x scripts/merge-fork-readme.sh
+            scripts/merge-fork-readme.sh "$TARGET_TAG"
+            git add README.md
+            echo "Auto-resolved README.md (fork snippets + upstream below)."
+          fi
+
+          REMAINING=$(git diff --name-only --diff-filter=U | paste -sd, - || true)
+          if [ -n "$REMAINING" ]; then
             echo "merge_failed=true" >> "$GITHUB_OUTPUT"
-            echo "conflicts=${CONFLICTS}" >> "$GITHUB_OUTPUT"
-            echo "Merge conflicts: ${CONFLICTS}"
+            echo "conflicts=${REMAINING}" >> "$GITHUB_OUTPUT"
+            echo "Remaining merge conflicts: ${REMAINING}"
             git merge --abort || true
             exit 0
           fi
+
+          git commit --no-edit
           echo "merge_failed=false" >> "$GITHUB_OUTPUT"
+          echo "Merge completed after auto-resolving README.md."
 
       - name: Push license-bypass
         if: steps.target.outputs.already_synced != 'true' && steps.merge.outputs.merge_failed != 'true'
