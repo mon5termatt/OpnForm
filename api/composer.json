@@ -12,7 +12,7 @@
     "license": "MIT",
     "type": "project",
     "require": {
-        "php": "^8.3",
+        "php": "~8.3.37 || ~8.4.28 || ^8.5.13",
         "ext-json": "*",
         "aws/aws-php-sns-message-validator": "^1.10",
         "aws/aws-sdk-php": "*",
@@ -38,7 +38,8 @@
         "league/flysystem-aws-s3-v3": "*",
         "maatwebsite/excel": "^4.0.5",
         "mpociot/versionable": "^4.4",
-        "openai-php/client": "^0.21.0",
+        "openai-php/client": "^0.22.0",
+        "openspout/openspout": "^4.30",
         "propaganistas/laravel-disposable-email": "*",
         "sabberworm/php-css-parser": "^9.1",
         "sentry/sentry-laravel": "*",
@@ -69,7 +70,7 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "platform": {
-          "php": "8.3.36",
+          "php": "8.3.37",
           "ext-pcntl": "8.0",
           "ext-posix": "8.0"
         },

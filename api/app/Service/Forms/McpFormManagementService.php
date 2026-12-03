@@ -59,7 +59,6 @@ class McpFormManagementService
             'icon' => $workspace->icon,
             'role' => $role,
             'can_write_forms' => $role !== User::ROLE_READONLY,
-            'plan_tier' => $workspace->plan_tier,
         ];
     }
 
@@ -146,7 +145,7 @@ class McpFormManagementService
             $this->assertWritable($form->workspace, $user);
             $this->assertFresh($form, $expectedRevision);
 
-            $definition = $this->definitions->normalizeAndValidate($definition, $form->workspace);
+            $definition = $this->definitions->normalizeAndValidate($definition, $form->workspace, $form->redirect_url);
             $definition['visibility'] = $form->visibility;
 
             $updated = $this->formUpdate->update($form, $definition);

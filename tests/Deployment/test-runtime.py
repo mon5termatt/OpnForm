@@ -146,7 +146,7 @@ add rule inet {firewall_table} forward_guard iifname "{bridge}" oifname != "{bri
             hash_script='$m=json_decode(stream_get_contents(STDIN),true);foreach($m as $f=>$h){if(!is_file($f)||hash_file("sha256",$f)!==$h){fwrite(STDERR,"Runtime hash mismatch: ".$f);exit(1);}}echo count($m);'
             matched=int(docker('exec','-i',probe,'php','-r',hash_script,input=json.dumps(manifest)).stdout)
             assert docker('exec',probe,'cat','/app-revision').stdout==source_proof['source_revision_marker']
-            assert docker('exec',probe,'php','-r',"echo PHP_VERSION.'|'.ini_get('session.upload_progress.enabled');").stdout.strip()=='8.3.36|0'
+            assert docker('exec',probe,'php','-r',"echo PHP_VERSION.'|'.ini_get('session.upload_progress.enabled');").stdout.strip()=='8.3.37|0'
             assert 'session.upload_progress.enabled => Off' in docker('exec',probe,'php-fpm','-i').stdout
             record('actual backend image matches '+str(matched)+' frozen runtime source hashes and revision')
             image_checks.append({'runtime_source_hashes_matched':matched,'image':docker('inspect','-f','{{.Image}}',probe).stdout.strip()})
@@ -205,6 +205,23 @@ add rule inet {firewall_table} forward_guard iifname "{bridge}" oifname != "{bri
             response = docker('exec', api, 'curl', '-fsS', f'http://127.0.0.1:8080/forms/{slug}').stdout
             assert 'Product feedback' in response
             record('real HTTP form read and synthetic JWT login work')
+
+            for path, key in [
+                ('/.well-known/oauth-authorization-server', 'authorization_endpoint'),
+                ('/.well-known/oauth-protected-resource', 'resource'),
+                ('/.well-known/oauth-protected-resource/mcp', 'resource'),
+            ]:
+                metadata = json.loads(docker('exec', api, 'curl', '-fsS',
+                                            'http://127.0.0.1:8080' + path).stdout)
+                assert key in metadata, metadata
+                assert metadata['scopes_supported'] == ['mcp:use'], metadata
+            for path in ('/.env', '/.git/config', '/.well-known/.env',
+                         '/.well-known/oauth-protected-resource/.env'):
+                status = docker('exec', api, 'curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}',
+                                'http://127.0.0.1:8080' + path).stdout
+                assert status == '403', (path, status)
+            record('OAuth discovery reaches Laravel through Nginx while hidden files remain forbidden')
+
             form_data = json.loads(response)
             form_data = form_data.get('data', form_data)
             values = {'Full name': 'Migration Fixture', 'Email address': 'migration@example.test',

@@ -67,6 +67,8 @@ There are dedicated configuration pages available for more detailed setup instru
 | `OPEN_AI_API_KEY`                | API key for accessing OpenAI services.                                                                                                                                                    |
 | `UNSPLASH_ACCESS_KEY`            | Access key for Unsplash API.                                                                                                                                                              |
 | `UNSPLASH_SECRET_KEY`            | Secret key for Unsplash API.                                                                                                                                                              |
+| `IPINFO_TOKEN`                   | Token for IPinfo's lookups of the visitor country in form analytics.                                                                                                                       |
+| `IP_LOCATION_PROVIDER`           | Provider for the visitor country in form analytics: `ipinfo`, `internetdata` or `none`. Unset, it's `ipinfo` when `IPINFO_TOKEN` is set and `internetdata` otherwise, which needs no token ([terms](https://internetdata.io/terms), [privacy](https://internetdata.io/privacy)). Only public IPs are sent, from the dedicated `form-view-country` queue worker. With `none` or `QUEUE_CONNECTION=sync`, views are recorded with country `Unknown`. |
 | `APP_URL`                        | Public URL of the Laravel application. For a standard self-hosted deployment, set it to the public OpnForm URL.                                                                         |
 | `FRONT_URL`                      | Public facing URL of the front-end.                                                                                                                                                       |
 | `FRONT_API_SECRET`               | Shared secret with the front-end.                                                                                                                                                         |
@@ -81,7 +83,7 @@ There are dedicated configuration pages available for more detailed setup instru
 | `PUBLIC_UPLOADS_RATE_LIMIT_PER_HOUR`   | Maximum public upload requests allowed per client IP or authenticated user per route each hour. Defaults to `300`.                                                                  |
 | `OIDC_FORCE_LOGIN`               | When set to `true`, password-based authentication is disabled and users must authenticate via OIDC SSO. See [Force Login Mode](../configuration/oidc-sso#7-force-login-mode) for details. |
 | `OIDC_RATE_LIMIT_PER_MINUTE`     | Maximum OIDC sign-in initiations allowed per client IP and OIDC connection each minute. Defaults to `100`. OIDC callbacks use the normal API limit and are protected by their single-use state verifier. |
-| `TRUSTED_PROXIES`                | Comma-separated IP addresses or CIDR ranges of reverse proxies allowed to provide `X-Forwarded-*` headers. Leave empty for a direct Docker deployment. Never use `*`; it would allow a direct client to spoof its IP. |
+| `TRUSTED_PROXIES`                | Comma-separated IP addresses or CIDR ranges allowed to provide `X-Forwarded-*` headers. When omitted or `null`, self-hosted instances trust only `X-Forwarded-Proto` from any source for HTTPS detection. Forwarded client IP, host, and port remain ignored. Cloud instances have no fallback. Set an explicit empty value to disable proxy trust, including the protocol fallback. Restrict ingress access to your proxy to prevent a direct HTTP client from claiming HTTPS. |
 | `EXPORT_SYNC_THRESHOLD`          | Submission count at or below which CSV export downloads synchronously in the browser request. Larger exports use the queue worker and `/local/temp` signed URLs. Defaults to `5000`. |
 | `CUSTOM_CODE_ENABLE_SELF_HOSTED` | Enables execution of user-provided custom code on self-hosted deployments. Defaults to `false` for safety reasons (XSS etc.).                                                             |
 | `LICENSE_API_ENDPOINT`           | Cloud API endpoint used by self-hosted instances for Enterprise license validation. Defaults to `https://api.opnform.com`.                                                                |
@@ -151,17 +153,26 @@ These variables are essential for connecting the Laravel backend to your databas
 | `DB_USERNAME`   | The username for connecting to the database.  |
 | `DB_PASSWORD`   | The password for the database user.           |
 
-### Anonymous Telemetry
+### Instance Telemetry
 
-Upstream OpnForm can collect anonymous usage statistics. **This fork defaults telemetry to off.**
+Upstream OpnForm can collect instance metadata and usage statistics. **This fork defaults telemetry to off.**
+
+**What data would be collected if enabled?**
+
+- Basic usage metrics (form creation, submissions, workspace creation, user additions)
+- Generated instance identifier (UUID), application version, and license status
+- Configured instance hostname, extracted from `FRONT_URL` with a fallback to `APP_URL`. URL paths, query parameters, ports, and credentials are excluded. Configured URLs using IP addresses or common local/internal hostnames are not reported.
+- No form content, submission data, or user emails
+
+The hostname can identify your installation, so instance telemetry is not anonymous.
 
 **How to keep it disabled (default):**
 
-Leave unset, or set `OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=true`.
+Leave unset, or set `OPNFORM_TELEMETRY_DISABLED=true` (or the deprecated `OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=true`).
 
 **How to opt in:**
 
-Set `OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=false` if you explicitly want to send anonymous usage events to OpnForm.
+Set `OPNFORM_TELEMETRY_DISABLED=false` (or the deprecated `OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=false`) if you explicitly want to send usage events to OpnForm.
 
 **When telemetry can be active (only if opted in):**
 
@@ -169,9 +180,12 @@ Set `OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=false` if you explicitly want to send 
 - Self-hosted deployments (`SELF_HOSTED=true`)
 - Disabled in local/development environments
 
-**What would be collected if enabled:**
+| Variable | Default (this fork) | Description |
+| --- | --- | --- |
+| `OPNFORM_TELEMETRY_DISABLED` | `true` | Disable instance telemetry when `true`. Takes precedence over the legacy variable when set. |
+| `OPNFORM_ANONYMOUS_TELEMETRY_DISABLED` | `true` | **Deprecated name, still supported.** Used only when `OPNFORM_TELEMETRY_DISABLED` is absent. |
 
-None of your customer data is transmitted. Stats would cover basic feature usage and an anonymous instance UUID only (no form content, submissions, or user emails).
+Existing installations using only the deprecated variable do not need to change their configuration. When migrating, replace the old variable with the new name and retain its value. If both are set, the new variable wins, including when it is explicitly `false`.
 
 ### MCP and AI agents
 

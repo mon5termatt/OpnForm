@@ -8,6 +8,7 @@ use App\Models\Forms\Form;
 use App\Models\Forms\FormSubmission;
 use App\Http\Resources\FormResource;
 use App\Http\Resources\FormSubmissionResource;
+use App\Jobs\Form\ResolveFormViewCountry;
 use App\Jobs\Form\StoreFormSubmissionJob;
 use App\Service\Forms\Analytics\UserAgentHelper;
 use App\Service\Forms\FormSubmissionProcessor;
@@ -67,9 +68,10 @@ class PublicFormController extends Controller
             ]);
         }
 
-        // Increment view count and store metadata for analytics
+        // Increment view count and store metadata for analytics; the country is filled in from the queue
         $userAgent = new UserAgentHelper($request);
-        $form->views()->create(['meta' => $userAgent->getMetadata()]);
+        $view = $form->views()->create(['meta' => $userAgent->getMetadata()]);
+        ResolveFormViewCountry::dispatchFor($view, $request->ip());
 
         return $this->success([
             'message' => 'Form viewed.',
@@ -203,7 +205,9 @@ class PublicFormController extends Controller
             ?? $request->get('submission_id')
             ?? ($submissionData['submission_id'] ?? null);
 
-        if (!$submissionIdentifier) {
+        unset($submissionData['submission_id'], $submissionData['submission_hash']);
+
+        if ($submissionIdentifier === null) {
             return $submissionData;
         }
 
@@ -216,8 +220,6 @@ class PublicFormController extends Controller
             && $form->workspace->hasFeature('partial_submissions');
 
         if (!$canEditSubmissions && !$canPartialSubmit) {
-            unset($submissionData['submission_id'], $submissionData['submission_hash']);
-
             return $submissionData;
         }
 
@@ -229,7 +231,7 @@ class PublicFormController extends Controller
             return $canPartialSubmit && $submission?->status === FormSubmission::STATUS_PARTIAL;
         };
 
-        if (!Str::isUuid($submissionIdentifier)) {
+        if (!is_string($submissionIdentifier) || !Str::isUuid($submissionIdentifier)) {
             abort(404, 'Submission not found');
         }
 
@@ -240,12 +242,9 @@ class PublicFormController extends Controller
             abort(404, 'Submission not found');
         }
         if (!$canUseResolvedSubmission($submission)) {
-            unset($submissionData['submission_id'], $submissionData['submission_hash']);
-
             return $submissionData;
         }
         $submissionData['submission_id'] = $submission->id;
-        unset($submissionData['submission_hash']);
 
         return $submissionData;
     }

@@ -3,25 +3,29 @@
 return [
     /*
     |--------------------------------------------------------------------------
-    | Anonymous Telemetry Enabled
+    | Instance Telemetry Enabled
     |--------------------------------------------------------------------------
     |
-    | Upstream OpnForm can collect anonymous usage data. This fork defaults
-    | telemetry to OFF. Set OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=false if you
-    | explicitly want to opt in.
+    | Upstream OpnForm can collect instance metadata and usage data. This fork
+    | defaults telemetry to OFF. Set OPNFORM_TELEMETRY_DISABLED=false (or the
+    | deprecated OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=false) to opt in.
+    |
+    | OPNFORM_TELEMETRY_DISABLED takes precedence when set. The deprecated
+    | OPNFORM_ANONYMOUS_TELEMETRY_DISABLED is used when the new variable is absent.
     |
     | When enabled, telemetry only runs in production + self-hosted mode
     | (see TelemetryService::shouldSendTelemetry()).
     |
     | What would be collected if enabled:
     | - Basic usage metrics (form creation, submissions, workspace creation, user additions)
-    | - Anonymous instance identifier (UUID)
-    | - No PII, form content, submission data, or user emails
+    | - Generated instance identifier (UUID), version, and license status
+    | - Configured instance hostname, without URL paths, parameters, or credentials
+    | - No form content, submission values, or user emails
     |
     */
 
     'enabled' => !filter_var(
-        env('OPNFORM_ANONYMOUS_TELEMETRY_DISABLED', true),
+        env('OPNFORM_TELEMETRY_DISABLED', env('OPNFORM_ANONYMOUS_TELEMETRY_DISABLED', true)),
         FILTER_VALIDATE_BOOLEAN
     ),
 

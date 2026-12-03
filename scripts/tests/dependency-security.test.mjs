@@ -10,15 +10,18 @@ const require = createRequire(new URL('../../client/package.json', import.meta.u
 const { parse } = require('yaml')
 const policy = JSON.parse(readFileSync(new URL('../npm-exceptions.json', import.meta.url)))
 const reviewed = policy.exceptions.find(entry => entry.package === 'braces')
+const lockFor = (...exceptions) => ({
+  packages: Object.fromEntries(exceptions.flatMap(entry => Object.entries(entry.nodes).map(([node, version]) => [node, { version }]))),
+})
 const audit = () => ({
   auditReportVersion: 2,
   metadata: { vulnerabilities: { total: 2 } },
   vulnerabilities: {
-    braces: { severity: 'high', nodes: reviewed.nodes, via: [{ name: 'braces', severity: 'high', url: reviewed.advisory }] },
+    braces: { severity: 'high', nodes: Object.keys(reviewed.nodes), via: [{ name: 'braces', severity: 'high', url: reviewed.advisory }] },
     nuxt: { severity: 'high', nodes: ['node_modules/nuxt'], via: ['braces'] },
   },
 })
-const lock = { packages: Object.fromEntries(reviewed.nodes.map(node => [node, { version: reviewed.version }])) }
+const lock = lockFor(reviewed)
 const check = report => evaluateNpmAudit(report, lock, policy, '2026-10-23')
 
 test('accepts only the reviewed advisory and its inherited parents without filtering raw findings', () => {
@@ -41,12 +44,31 @@ test('rejects new parents and changed paths, versions or severities', () => {
   path.vulnerabilities.braces.nodes = ['node_modules/new/node_modules/braces']
   assert.throws(() => check(path), /Unreviewed advisory path/)
   const version = structuredClone(lock)
-  version.packages[reviewed.nodes[0]].version = '3.0.4'
+  version.packages[Object.keys(reviewed.nodes)[0]].version = '3.0.4'
   assert.throws(() => evaluateNpmAudit(audit(), version, policy, '2026-10-23'), /Unreviewed vulnerable version/)
   const severity = audit()
   severity.vulnerabilities.nuxt.severity = 'critical'
   assert.throws(() => check(severity), /Changed inherited severity/)
 })
+test('an exception pins the version separately for each installed path', () => {
+  const exception = policy.exceptions.find(entry => entry.package === 'picomatch')
+  const report = {
+    auditReportVersion: 2,
+    metadata: { vulnerabilities: { total: 1 } },
+    vulnerabilities: {
+      picomatch: {
+        severity: 'high',
+        nodes: Object.keys(exception.nodes),
+        via: [{ name: 'picomatch', severity: 'high', url: exception.advisory }],
+      },
+    },
+  }
+  const installed = lockFor(exception)
+  assert.deepEqual(evaluateNpmAudit(report, installed, policy, exception.reviewed).acceptedAdvisories, [exception.advisory])
+  installed.packages['node_modules/picomatch'].version = '2.3.2'
+  assert.throws(() => evaluateNpmAudit(report, installed, policy, exception.reviewed), /Unreviewed vulnerable version/)
+})
+
 test('rejects expired exceptions, cycles and registry errors', () => {
   assert.throws(() => evaluateNpmAudit(audit(), lock, policy, '2026-11-07'), /Expired/)
   const cycle = audit()
@@ -63,7 +85,8 @@ test('docs-only PRs execute the stable required check without path filters', () 
   assert.equal(pipeline.jobs['release-readiness'].if, 'always()')
 })
 test('hosted and self-hosted publications depend on the security and QA aggregate', () => {
-  for (const name of ['publish-scaleway-images', 'publish-docker-images']) assert.deepEqual(pipeline.jobs[name].needs, ['release-readiness'])
+  for (const name of ['publish-scaleway-images', 'build-docker-client']) assert.deepEqual(pipeline.jobs[name].needs, ['release-readiness'])
+  assert.deepEqual(pipeline.jobs['publish-docker-images'].needs, ['release-readiness', 'build-docker-client'])
   assert.ok(pipeline.jobs['release-readiness'].needs.includes('dependency-security'))
   assert.ok(pipeline.jobs['release-readiness'].needs.includes('scaleway-runtime'))
   assert.equal(pipeline.jobs['dependency-security'].uses, './.github/workflows/dependency-security.yml')
@@ -115,7 +138,7 @@ test('release readiness fails for failed, skipped, cancelled or missing prerequi
 
 test('resolves the actual Nuxt/Nitro/builders and site-config cycles to reviewed roots', () => {
   const report = JSON.parse(readFileSync(new URL('./fixtures/npm-audit-reviewed-cycles.json', import.meta.url)))
-  const actualLock = { packages: Object.fromEntries(policy.exceptions.flatMap(entry => entry.nodes.map(node => [node, { version: entry.version }]))) }
+  const actualLock = lockFor(...policy.exceptions)
   assert.equal(evaluateNpmAudit(report, actualLock, policy, '2026-10-23').acceptedAdvisories.length, 2)
   report.vulnerabilities.nuxt.via.push({ name: 'nuxt', url: 'https://github.com/advisories/NEW', severity: 'critical' })
   assert.throws(() => evaluateNpmAudit(report, actualLock, policy, '2026-10-23'), /Unreviewed advisory/)
@@ -160,7 +183,10 @@ test('scopes the deepmerge review to its exact advisory, installed version, path
   const result = evaluateNpmAudit(report, reviewedLock, policy, '2026-10-28')
   assert.deepEqual(result.acceptedAdvisories, [exception.advisory])
   assert.equal(result.affectedPackages, 6)
-  assert.throws(() => evaluateNpmAudit(report, reviewedLock, policy, '2026-11-07'), /Expired security exception: deepmerge/)
+  assert.doesNotThrow(() => evaluateNpmAudit(report, reviewedLock, policy, exception.expires))
+  const dayAfterExpiry = new Date(exception.expires)
+  dayAfterExpiry.setUTCDate(dayAfterExpiry.getUTCDate() + 1)
+  assert.throws(() => evaluateNpmAudit(report, reviewedLock, policy, dayAfterExpiry.toISOString().slice(0, 10)), /Expired security exception: deepmerge/)
   const changedLock = { packages: { 'node_modules/deepmerge': { version: '4.3.2' } } }
   assert.throws(() => evaluateNpmAudit(report, changedLock, policy, '2026-10-28'), /Unreviewed vulnerable version/)
   const changedPath = structuredClone(report)
@@ -184,15 +210,15 @@ test('CLI retains the raw nonzero scan, rejects a new upstream release and rejec
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   mkdirSync(join(dir, 'bin'))
   const report = JSON.parse(readFileSync(new URL('./fixtures/npm-audit-reviewed-cycles.json', import.meta.url)))
-  const actualLock = { packages: Object.fromEntries(policy.exceptions.flatMap(entry => entry.nodes.map(node => [node, { version: entry.version }]))) }
+  const actualLock = lockFor(...policy.exceptions)
   writeFileSync(join(dir, 'package-lock.json'), JSON.stringify(actualLock))
   const versions = Object.fromEntries(policy.exceptions.map(entry => [entry.package, entry.upstreamLatest]))
   const installFakeNpm = (latest, failure = false) => {
     writeFileSync(join(dir, 'bin/npm'), '#!/usr/bin/env node\n' + `if (process.argv[2] === 'audit') { process.stdout.write(${JSON.stringify(JSON.stringify(report))}); process.exit(1) } else { process.stdout.write(JSON.stringify(${JSON.stringify(latest)}[process.argv[3]])); process.exit(${failure ? 1 : 0}) }`)
     chmodSync(join(dir, 'bin/npm'), 0o755)
   }
-  const reviewedAt = policy.exceptions.map(entry => entry.reviewed).sort().at(-1)
-  writeFileSync(join(dir, 'clock.cjs'), `const NativeDate = Date; globalThis.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : [${JSON.stringify(reviewedAt + 'T12:00:00Z')}])); } };`)
+  // Replay the historical braces/Quill fixture while both exceptions were valid.
+  writeFileSync(join(dir, 'clock.cjs'), `const NativeDate = Date; globalThis.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : ['2026-10-23T12:00:00Z'])); } };`)
   const run = () => spawnSync(process.execPath, ['--import', join(dir, 'clock.cjs'), new URL('../audit-npm.mjs', import.meta.url).pathname, 'all', 'raw.json'], { cwd: dir, env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' })
   installFakeNpm(versions)
   // Freeze only the child test process; the real CLI uses the current clock.
