@@ -541,6 +541,12 @@ test("classic form creation works end to end", async ({ page }) => {
 
   const shareValue = page.getByTestId("copy-content-value").first()
   await expect(shareValue).toContainText("/forms/")
+
+  const slug = new URL(page.url()).pathname.split("/")[2]
+  await openPublicForm(page, slug)
+  const submitButton = page.getByRole("button", { name: "Submit", exact: true })
+  await expect(submitButton).toHaveCSS("background-color", "rgb(37, 99, 235)")
+  await expect(submitButton).toHaveCSS("color", "rgb(255, 255, 255)")
 })
 
 test("focused form creation works end to end", async ({ page }) => {
@@ -561,6 +567,199 @@ test("public form pages render the expected fields", async ({ page, request }) =
   await expect(page.getByLabel("Name")).toBeVisible()
   await expect(page.getByLabel("Email")).toBeVisible()
   await expect(page.getByLabel("Message")).toBeVisible()
+})
+
+test("public site switches between English and French while forms keep their own language", async ({ page, request }) => {
+  await page.goto("/pricing?utm_source=localization")
+  await expect(page.locator("html")).toHaveAttribute("lang", "en")
+  const footer = page.locator("footer")
+  await footer.getByLabel("Language", { exact: true }).click()
+  await footer.getByRole("link", { name: "Français", exact: true }).click()
+  await expect(page).toHaveURL(/\/fr\/pricing\?utm_source=localization$/)
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Des tarifs simples")
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr")
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/fr\/pricing$/)
+  await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute("href", /\/pricing$/)
+  await expect(page.locator('link[rel="alternate"][hreflang="fr"]')).toHaveAttribute("href", /\/fr\/pricing$/)
+  await expect(page.getByRole("link", { name: "Connexion", exact: true }).first()).toHaveAttribute("href", "/fr/login")
+  await expect(page.locator("nav").getByLabel("Langue", { exact: true })).toHaveCount(0)
+  await expect(footer.getByRole("link", { name: "Modèles", exact: true })).toHaveAttribute("href", "/templates")
+  await footer.getByLabel("Langue", { exact: true }).click()
+  await expect(footer.getByRole("link", { name: "English", exact: true })).toContainText("🇺🇸")
+  await expect(footer.getByRole("link", { name: "English", exact: true })).toHaveAttribute(
+    "href",
+    "/pricing?utm_source=localization",
+  )
+
+  const form = await apiCreateForm(request, { payloadOverrides: { language: "de" } })
+  await page.goto(`/forms/${form.slug}`)
+  await expect(page.getByTestId("public-form-page")).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("lang", "de")
+  await expect(page).toHaveURL(new RegExp(`/forms/${form.slug}$`))
+  await expect(page.locator('link[rel="alternate"][hreflang]')).toHaveCount(0)
+})
+
+test("the English home suggests a supported browser language and remembers the choice", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "languages", {
+      get: () => sessionStorage.getItem("prefer-german") ? ["de-DE"] : ["ja-JP", "fr-CA", "de-DE"],
+    })
+  })
+
+  await page.goto("/?utm_source=language-suggestion#live-demo")
+  const suggestion = page.getByRole("link", { name: "Continuer en français" })
+  await expect(suggestion).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("lang", "en")
+  await expect(suggestion).toHaveAttribute("href", "/fr?utm_source=language-suggestion#live-demo")
+  await suggestion.click()
+  await expect(page).toHaveURL(/\/fr\?utm_source=language-suggestion#live-demo$/)
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("opnform:public-language"))).toBe("fr")
+
+  await page.evaluate(() => sessionStorage.setItem("prefer-german", "1"))
+  await page.goto("/")
+  await expect(suggestion).toBeVisible()
+  await page.getByRole("button", { name: "Rester en anglais" }).click()
+  await expect(suggestion).toHaveCount(0)
+  await page.reload()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("opnform:public-language"))).toBe("en")
+  await expect(suggestion).toHaveCount(0)
+})
+
+test("the footer remembers English and explicit public URLs keep their language", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "languages", { get: () => ["fr-FR"] })
+  })
+
+  await page.goto("/pricing")
+  await expect(page.locator("html")).toHaveAttribute("lang", "en")
+  await expect(page.getByRole("link", { name: "Continuer en français" })).toHaveCount(0)
+  await page.goto("/de/pricing")
+  await expect(page.locator("html")).toHaveAttribute("lang", "de")
+  await expect(page.getByRole("link", { name: "Continuer en français" })).toHaveCount(0)
+
+  await page.goto("/fr")
+  await page.waitForFunction(() => "__vue_app__" in document.getElementById("__nuxt")!)
+  const footer = page.locator("footer")
+  await footer.getByLabel("Langue", { exact: true }).click()
+  await footer.getByRole("link", { name: "English", exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator("html")).toHaveAttribute("lang", "en")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("opnform:public-language"))).toBe("en")
+  await expect(page.getByRole("link", { name: "Continuer en français" })).toHaveCount(0)
+})
+
+test("Google Forms import from a French comparison keeps the localized sign-in and import destination", async ({ page }) => {
+  await page.goto("/fr/opnform-vs-googleforms")
+  await page.getByRole("link", { name: "Importer un formulaire Google Forms", exact: true }).first().click()
+  await expect(page).toHaveURL(/\/fr\/login$/)
+  await page.getByLabel("Adresse e-mail", { exact: true }).fill(seededUser.email)
+  await page.getByLabel("Mot de passe", { exact: true }).fill(seededUser.password)
+  await page.getByRole("button", { name: "Connectez-vous pour continuer", exact: true }).click()
+  await expect(page).toHaveURL(/\/forms\/create\?import=google_forms$/)
+})
+
+test("Google signup resumes a pending import and clears the intended URL", async ({ page, request }) => {
+  const token = await apiLogin(request)
+  await page.goto("/forms/create?import=google_forms&login_locale=fr")
+  await expect(page).toHaveURL(/\/fr\/login$/)
+  await page.evaluate(() => {
+    localStorage.setItem("opnform:oauth-state:google-test-state", JSON.stringify({
+      provider: "google",
+      expiresAt: Date.now() + 60_000,
+      locale: "fr",
+    }))
+  })
+
+  const origin = new URL(page.url()).origin
+  await page.route(`${API_BASE_URL}/oauth/google/callback`, route => route.fulfill({
+    headers: { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" },
+    json: { token, expires_in: 300, new_user: true },
+  }))
+  await page.goto("/oauth/google/callback?state=google-test-state&code=google-test-code")
+  await expect(page).toHaveURL(/\/forms\/create\?import=google_forms$/)
+  const cookies = await page.context().cookies()
+  expect(cookies.some(cookie => cookie.name === "intended_url")).toBe(false)
+})
+
+test("a French guest stays on the localized route when the form preview opens", async ({ page }) => {
+  await page.goto("/fr/forms/create/guest")
+  await page.getByTestId("form-style-classic").click()
+  await page.getByTestId("form-base-simple-contact").click()
+  await expect(page.locator(".open-complete-form")).toBeVisible()
+  await expect(page).toHaveURL(/\/fr\/forms\/create\/guest$/)
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr")
+})
+
+test("a missing localized integration declares the language of the error page", async ({ page }) => {
+  const response = await page.goto("/de/integrations/missing-guide")
+  expect(response?.status()).toBe(404)
+  await expect(page.locator("html")).toHaveAttribute("lang", "de")
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Seite nicht gefunden")
+})
+
+test("a French guest can return to the localized home page from the mobile editor fallback", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 })
+  await page.goto("/fr/forms/create/guest")
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByText("Pour créer un formulaire, ouvrez cette page", { exact: false })).toBeVisible()
+  await page.getByRole("link", { name: "Retour à l’accueil", exact: true }).click()
+  await expect(page).toHaveURL(/\/fr$/)
+})
+
+test("French marketing copy stays localized through the interactive home demo", async ({ page }) => {
+  test.setTimeout(35_000)
+  await page.goto("/fr")
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Vos formulaires, à votre image.")
+  await expect(page.getByRole("heading", { name: "Ces équipes utilisent OpnForm" })).toBeVisible()
+  await expect(page.getByRole("link", { name: /Plus de 3\s000 étoiles sur GitHub/ })).toBeVisible()
+
+  const demo = page.getByTestId("live-demo")
+  await expect(async () => {
+    await demo.evaluate(element => element.scrollIntoView({ block: "center" }))
+    await expect(demo.getByRole("heading", { name: "Essayez OpnForm" })).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 10_000 })
+  const next = demo.getByRole("button", { name: "Suivant", exact: true })
+  const advance = async () => {
+    await expect(next).toHaveCount(1)
+    await next.click()
+  }
+
+  await advance()
+  await expect(demo.getByText("Comment vous appelez-vous ?", { exact: true })).toBeVisible()
+  await advance()
+  await expect(demo.getByText("Quelle note donnez-vous à cette démo ?", { exact: true })).toBeVisible()
+  await demo.getByRole("button", { name: /5/ }).click()
+  await expect(demo.getByText("À quoi vous servirait ce formulaire ?", { exact: true })).toBeVisible()
+  await demo.getByText("Avis des clients", { exact: true }).click()
+  await expect(demo.getByText("Laissez-nous un commentaire", { exact: true })).toBeVisible()
+  await advance()
+  await demo.getByText("Oui, afficher la question suivante", { exact: true }).click()
+  await expect(demo.getByText("À quelle adresse peut-on vous recontacter ?", { exact: true })).toBeVisible()
+  await advance()
+  await expect(demo.getByText("Merci, Alex Morgan.")).toBeVisible()
+  await demo.getByRole("button", { name: "Envoyer la réponse de test" }).click()
+  await expect(demo.getByRole("heading", { name: "Démo terminée" })).toBeVisible()
+
+  await page.getByRole("button", { name: "Des champs adaptés à vos besoins" }).click()
+  await expect(page.getByText("Recueillez des réponses plus précises")).toBeVisible()
+  await expect(page.locator('img[src="/img/pages/welcome/feature-5.png"]')).toBeVisible()
+})
+
+test("French sign-in returns French validation for an unknown account", async ({ page }) => {
+  await gotoPageWithRetry(page, "/fr/login", async () => {
+    await expect(page.getByTestId("login-page")).toBeVisible()
+  })
+  await page.waitForFunction(() => {
+    const root = document.getElementById("__nuxt")
+    return root && "__vue_app__" in root
+  })
+  await page.getByLabel("Adresse e-mail").fill(uniqueEmail("french-login"))
+  await page.getByLabel("Mot de passe", { exact: true }).fill("Abcd@1234")
+  await page.getByRole("button", { name: "Connectez-vous pour continuer" }).click()
+  await expect(page.getByText("Adresse e-mail ou mot de passe incorrect.", { exact: true })).toBeVisible()
 })
 
 test("share page displays the public form URL", async ({ page, request }) => {
@@ -618,21 +817,24 @@ test("calendar selection and clear preserve the submitted day", async ({ page, r
     payloadOverrides: { properties: [{ id: "appointment", name: "Appointment", type: "date", required: true, date_format: "yyyy-MM-dd" }] },
   })
   await openPublicForm(page, form.slug)
-  await page.getByRole("button", { name: "Select date", exact: true }).click()
+  const trigger = page.getByRole("button", { name: "Appointment — Select date", exact: true })
+  const clear = page.getByRole("button", { name: "Appointment — Clear date", exact: true })
+  await trigger.click()
+  await expect(trigger).toHaveAttribute("aria-expanded", "true")
+  await expect(trigger).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)")
   const day = page.locator(".vc-day:not(.is-not-in-month)").filter({ has: page.locator(".vc-day-content").filter({ hasText: /^15$/ }) }).first()
   const selectedDay = (await day.getAttribute("class"))?.match(/(?:^|\s)id-(\d{4}-\d{2}-\d{2})(?:\s|$)/)?.[1]
   expect(selectedDay).toBeTruthy()
   await day.getByRole("button").click()
-  await expect(page.getByRole("button", { name: `Selected date: ${selectedDay}`, exact: true })).toBeVisible()
-  await page.getByRole("button", { name: "Clear date", exact: true }).click()
-  const trigger = page.getByRole("button", { name: "Select date", exact: true })
+  await expect(page.getByRole("button", { name: `Appointment — Selected date: ${selectedDay}`, exact: true })).toBeVisible()
+  await clear.click()
   await expect(trigger).toHaveAttribute("aria-expanded", "false")
   await expect(page.locator(".vc-container")).toBeHidden()
   await trigger.click()
   await expect(trigger).toHaveAttribute("aria-expanded", "true")
   await day.getByRole("button").click()
   for (const key of ["Enter", "Space"]) {
-    await page.getByRole("button", { name: "Clear date", exact: true }).press(key)
+    await clear.press(key)
     await expect(trigger).toHaveAttribute("aria-expanded", "false")
     await expect(page.locator(".vc-container")).toBeHidden()
     await trigger.click()
@@ -644,6 +846,126 @@ test("calendar selection and clear preserve the submitted day", async ({ page, r
   const token = await apiLogin(request)
   const submissions = await apiListSubmissions(request, token, form.slug)
   expect(submissions.data[0].data.appointment.slice(0, 10)).toBe(selectedDay)
+})
+
+test("a hidden field label still names the public slider", async ({ page, request }) => {
+  const form = await apiCreateForm(request, {
+    title: uniqueTitle("Hidden Slider Label"),
+    payloadOverrides: {
+      properties: [{ id: "urgency", name: "How urgent is it?", type: "slider", hide_field_name: true }],
+    },
+  })
+  await openPublicForm(page, form.slug)
+
+  const slider = page.getByRole("slider", { name: "How urgent is it?", exact: true })
+  await expect(slider).toBeVisible()
+  await expect(page.locator('label[for="urgency"]')).toHaveClass("sr-only")
+})
+
+test("a required public radio group describes the error on the focused choice", async ({ page, request }) => {
+  const form = await apiCreateForm(request, {
+    title: uniqueTitle("Required Radio"),
+    payloadOverrides: {
+      properties: [{
+        id: "region",
+        name: "Region",
+        type: "select",
+        required: true,
+        without_dropdown: true,
+        help: "Choose your region.",
+        select: { options: buildOptionList(["North", "South"]) },
+      }],
+    },
+  })
+  await openPublicForm(page, form.slug)
+
+  const group = page.getByRole("radiogroup", { name: "Region", exact: true })
+  const north = group.getByRole("radio", { name: "North", exact: true })
+  const south = group.getByRole("radio", { name: "South", exact: true })
+  await expect(group).toHaveAccessibleDescription("Choose your region.")
+  await expect(north).not.toHaveAttribute("aria-describedby")
+
+  await page.getByRole("button", { name: "Submit", exact: true }).press("Enter")
+  await expect(north).toBeFocused()
+  await expect(group).toHaveAttribute("aria-invalid", "true")
+  await expect(north).toHaveAccessibleDescription("Choose your region. This field is required.")
+  await north.press("ArrowDown")
+  await expect(south).toBeFocused()
+  await expect(south).toHaveAccessibleDescription("Choose your region. This field is required.")
+
+  await south.press("Space")
+  await expect(south).toBeChecked()
+  await expect(group).not.toHaveAttribute("aria-invalid")
+  await expect(group).toHaveAccessibleDescription("Choose your region.")
+  await expect(south).not.toHaveAttribute("aria-describedby")
+
+  await page.getByRole("button", { name: "Submit", exact: true }).press("Enter")
+  await expect(page.getByText("Amazing, we saved your answers.", { exact: false }).first()).toBeVisible()
+})
+
+test("public dropdown links its help and error and the selected scale value has contrast", async ({ page, request }) => {
+  const form = await apiCreateForm(request, {
+    title: uniqueTitle("Accessible Dropdown"),
+    payloadOverrides: {
+      color: "#3B82F6",
+      properties: [
+        {
+          id: "department",
+          name: "Department",
+          type: "select",
+          required: true,
+          help: "Choose the department where you live.",
+          select: { options: buildOptionList(["North", "South", "East", "West", "Central"]) },
+        },
+        {
+          id: "satisfaction",
+          name: "Satisfaction",
+          type: "scale",
+          scale_min_value: 1,
+          scale_max_value: 5,
+          scale_step_value: 1,
+        },
+      ],
+    },
+  })
+  await openPublicForm(page, form.slug)
+
+  const trigger = page.getByRole("button", { name: "Department", exact: true })
+  await expect(trigger).toHaveAccessibleDescription("Choose the department where you live.")
+  await page.getByRole("button", { name: /submit/i }).click()
+  await expect(trigger).toBeFocused()
+  await expect(trigger).toHaveAttribute("aria-invalid", "true")
+  await expect(trigger).toHaveAccessibleDescription(/Choose the department where you live.*required/)
+
+  await page.mouse.move(0, 0)
+  await trigger.press("Enter")
+  const listbox = page.getByRole("listbox", { name: "Department", exact: true })
+  const search = page.getByRole("combobox", { name: "Search", exact: true })
+  await expect(search).toBeFocused()
+  await search.fill("South")
+  await page.keyboard.press("Tab")
+  await expect(page.getByRole("button", { name: "Clear search — Department" })).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(trigger).toBeFocused()
+  await expect(listbox).toBeHidden()
+
+  await trigger.press("Enter")
+  await expect(search).toHaveValue("")
+  await search.fill("North")
+  await expect(listbox.getByRole("option")).toHaveCount(1)
+  await search.press("ArrowDown")
+  await expect(search).toHaveAttribute("aria-activedescendant", /-option-0$/)
+  await expect(listbox.getByRole("option", { name: "North", exact: true })).toBeVisible()
+  await search.press("Enter")
+  await expect(trigger).toBeFocused()
+  await expect(trigger).not.toHaveAttribute("aria-invalid", "true")
+  await expect(trigger).toHaveAccessibleDescription(/Choose the department where you live.*North/)
+
+  const rating = page.getByRole("radio", { name: "3", exact: true })
+  await rating.click()
+  await expect(rating).toBeChecked()
+  await expect(rating).toHaveCSS("color", "rgb(0, 0, 0)")
+  await expect(rating).toHaveCSS("background-color", "rgb(59, 130, 246)")
 })
 
 for (const deferredFonts of [false, true]) {
@@ -989,47 +1311,112 @@ test("classic public form submits successfully with mixed field components", asy
   await expectSubmissionSuccess(page)
 })
 
-test("classic multi-page public form navigates across pages and submits", async ({ page, request }) => {
-  const form = await apiCreateForm(request, {
-    title: uniqueTitle("Multi Page"),
-    payloadOverrides: {
-      properties: [
-        buildTextField("first_name", "First name", { required: true }),
-        ...Array.from({ length: 12 }, (_, index) => buildTextField(`optional_${index}`, `Optional field ${index + 1}`)),
-        buildPageBreak("page_break_1", "Continue", "Back"),
-        buildTextField("company_name", "Company name", { required: true }),
-        buildPageBreak("page_break_2", "Next step", "Previous step"),
-        buildEmailField("work_email", "Work email", { required: true }),
-      ],
-    },
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`classic multi-page public form navigates across pages and submits (motion: ${reducedMotion})`, async ({ page, request }) => {
+    await page.emulateMedia({ reducedMotion })
+    await page.addInitScript(() => {
+      const events: string[] = []
+      Object.assign(window, { classicPageFadeEvents: events })
+      for (const type of ["animationstart", "animationend"]) {
+        document.addEventListener(type, (event) => {
+          if ((event as AnimationEvent).animationName.startsWith("classic-page-enter")) events.push(type)
+        })
+      }
+    })
+
+    const form = await apiCreateForm(request, {
+      title: uniqueTitle("Multi Page"),
+      payloadOverrides: {
+        re_fillable: true,
+        properties: [
+          buildTextField("first_name", "First name", { required: true }),
+          ...Array.from({ length: 12 }, (_, index) => buildTextField(`optional_${index}`, `Optional field ${index + 1}`)),
+          buildPageBreak("page_break_1", "Continue", "Back"),
+          buildTextField("company_name", "Company name", { required: true }),
+          buildPageBreak("page_break_2", "Next step", "Previous step"),
+          buildEmailField("work_email", "Work email", { required: true }),
+        ],
+      },
+    })
+
+    await openPublicForm(page, form.slug)
+    await expect(page.getByLabel("First name")).toBeVisible()
+    const fields = page.locator(".form-group > .grid")
+    await expect(fields).toHaveCSS("animation-name", "none")
+    const fades = await page.evaluateHandle(() => (window as Window & { classicPageFadeEvents: string[] }).classicPageFadeEvents)
+    const expectFades = (events: string[]) => expect.poll(() => fades.jsonValue()).toEqual(events)
+    await expectFades([])
+    const continueButton = page.getByRole("button", { name: "Continue", exact: true })
+    await continueButton.scrollIntoViewIfNeeded()
+    await expect(page.getByLabel("First name")).not.toBeInViewport()
+    await continueButton.click()
+    await expect(
+      getOpenFormField(page, "first_name").getByText("This field is required.", { exact: true }),
+    ).toBeInViewport()
+    await expect(fields).toHaveCSS("animation-name", "none")
+    await expectFades([])
+
+    await fillFieldInput(page, "first_name", "Grace")
+    await continueButton.click()
+
+    await expect(page.getByLabel("Company name")).toBeVisible()
+    await expect(page.getByLabel("First name")).toHaveCount(0)
+    const animated = reducedMotion === "no-preference"
+    const finishedFade = ["animationstart", "animationend"]
+    const expectedFades = animated ? [...finishedFade] : []
+    await expectFades(expectedFades)
+
+    await fillFieldInput(page, "company_name", "Analytical Engines Inc")
+    await page.getByRole("button", { name: "Back", exact: true }).click()
+    await expect(page.getByLabel("First name")).toHaveValue("Grace")
+    await expect(page.getByLabel("Company name")).toHaveCount(0)
+    if (animated) expectedFades.push(...finishedFade)
+    await expectFades(expectedFades)
+
+    if (animated) {
+      // Reverse direction as soon as the next page starts fading in.
+      await page.evaluate(() => {
+        const goBack = (event: AnimationEvent) => {
+          if (!event.animationName.startsWith("classic-page-enter")) return
+          document.removeEventListener("animationstart", goBack)
+          Array.from(document.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Back")?.click()
+        }
+        document.addEventListener("animationstart", goBack)
+      })
+      await continueButton.click()
+      expectedFades.push("animationstart", ...finishedFade)
+      await expectFades(expectedFades)
+      await expect(page.getByLabel("First name")).toHaveValue("Grace")
+      await expect(page.getByLabel("Company name")).toHaveCount(0)
+    }
+
+    await continueButton.click()
+    await expect(page.getByLabel("Company name")).toHaveValue("Analytical Engines Inc")
+    if (animated) expectedFades.push(...finishedFade)
+    await expectFades(expectedFades)
+    await page.getByRole("button", { name: "Next step", exact: true }).click()
+
+    await expect(page.getByLabel("Work email")).toBeVisible()
+    await fillFieldInput(page, "work_email", uniqueEmail("multipage"))
+    if (animated) expectedFades.push(...finishedFade)
+    await expectFades(expectedFades)
+    if (!animated) {
+      await expect(fields).toHaveCSS("animation-name", "none")
+      await page.emulateMedia({ reducedMotion: "no-preference" })
+      await expect(fields).toHaveCSS("animation-name", "none")
+    }
+    await page.getByRole("button", { name: /submit/i }).click()
+
+    await expectSubmissionSuccess(page)
+    await expect(fields).toHaveCount(0)
+    await page.getByRole("button", { name: "Fill Again", exact: true }).click()
+    await expect(page.getByLabel("First name")).toHaveValue("")
+    await expect(fields).toHaveCSS("animation-name", "none")
+    // Give the browser a frame to start any unexpected animation on the reset page.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    await expectFades(expectedFades)
   })
-
-  await openPublicForm(page, form.slug)
-  await expect(page.getByLabel("First name")).toBeVisible()
-  const continueButton = page.getByRole("button", { name: "Continue", exact: true })
-  await continueButton.scrollIntoViewIfNeeded()
-  await expect(page.getByLabel("First name")).not.toBeInViewport()
-  await continueButton.click()
-  await expect(
-    getOpenFormField(page, "first_name").getByText("This field is required.", { exact: true }),
-  ).toBeInViewport()
-
-  await fillFieldInput(page, "first_name", "Grace")
-  await continueButton.click()
-
-  await expect(page.getByLabel("Company name")).toBeVisible()
-  await fillFieldInput(page, "company_name", "Analytical Engines Inc")
-  await page.getByRole("button", { name: "Back", exact: true }).click()
-  await expect(page.getByLabel("First name")).toBeVisible()
-  await page.getByRole("button", { name: "Continue", exact: true }).click()
-  await page.getByRole("button", { name: "Next step", exact: true }).click()
-
-  await expect(page.getByLabel("Work email")).toBeVisible()
-  await fillFieldInput(page, "work_email", uniqueEmail("multipage"))
-  await page.getByRole("button", { name: /submit/i }).click()
-
-  await expectSubmissionSuccess(page)
-})
+}
 
 test("public form surfaces required and invalid email validation errors", async ({ page, request }) => {
   const form = await apiCreateForm(request, {
@@ -1343,6 +1730,25 @@ test("public multi-select form enforces minimum selection before allowing submis
   await expectSubmissionSuccess(page)
 })
 
+test("focused password-protected form moves focus to the first question after unlock", async ({ page, request }) => {
+  const password = "focused-test-password"
+  const form = await apiCreateForm(request, {
+    title: uniqueTitle("Focused Password Focus"),
+    presentationStyle: "focused",
+    payloadOverrides: {
+      password,
+      auto_focus: false,
+      properties: [buildTextField("focused_name", "Your name", { required: true })],
+    },
+  })
+
+  await openPublicForm(page, form.slug)
+  await page.locator('input[name="password"]').fill(password)
+  await page.getByRole("button", { name: "Submit", exact: true }).click()
+
+  await expect(page.getByRole("group", { name: "Step 1 of 1" })).toBeFocused()
+})
+
 test("focused public form accepts a complete stepped response flow", async ({ page, request }) => {
   const form = await apiCreateForm(request, {
     title: uniqueTitle("Focused Response"),
@@ -1375,7 +1781,15 @@ test("focused public form accepts a complete stepped response flow", async ({ pa
   await fillLabeledInput(page, "Your email", uniqueEmail("focused"))
   await expect(next).toHaveCount(1)
   await next.click()
-  await page.getByRole("option", { name: /Lead generation/i }).click()
+  const choices = page.getByRole("listbox", { name: "Primary goal" })
+  const firstOption = choices.getByRole("option", { name: /Lead generation/i })
+  await expect(choices).toBeVisible()
+  await choices.focus()
+  await page.keyboard.press("ArrowDown")
+  await expect(firstOption).toBeFocused()
+  await expect(firstOption).toHaveCSS("outline-style", "solid")
+  await expect(firstOption).toHaveCSS("outline-width", "2px")
+  await page.keyboard.press("Enter")
 
   await expectSubmissionSuccess(page)
 })

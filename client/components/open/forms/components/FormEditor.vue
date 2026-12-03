@@ -21,7 +21,9 @@
           class="w-10 h-10 text-blue-800"
         />
         <div class="p-5 text-blue-800 text-center">
-          OpnForm is not optimized for mobile devices. Please open this page on a device with a larger screen.
+          {{ isGuest
+            ? publicCopy('guestEditorMobileNotice')
+            : 'OpnForm is not optimized for mobile devices. Please open this page on a device with a larger screen.' }}
         </div>
         <div>
           <UButton
@@ -29,9 +31,9 @@
             variant="outline"
             size="lg"
             class="w-full"
-            :to="{ name: 'home' }"
+            :to="isGuest ? publicPath({ name: 'index' }) : { name: 'home' }"
           >
-            Back to dashboard
+            {{ isGuest ? publicCopy('publicBackHome') : 'Back to dashboard' }}
           </UButton>
         </div>
       </div>
@@ -152,6 +154,8 @@ import { useResizable } from '~/composables/components/useResizable'
 import ResizeHandle from '~/components/global/ResizeHandle.vue'
 import { normalizeFormSaveErrors } from '~/lib/forms/form-save-errors'
 
+const { publicCopy, publicPath } = usePublicSite()
+
 // Define props
 const props = defineProps({
   hasUnsavedChanges: {
@@ -256,7 +260,7 @@ watch(
   { flush: 'sync', immediate: true },
 )
 
-const { current: workspace } = useCurrentWorkspace()
+const { current: workspace, workspaces } = useCurrentWorkspace()
 
 // Initialize TanStack Query mutations for forms
 const { create: createFormMutationFactory, update: updateFormMutationFactory } = useForms()
@@ -267,6 +271,14 @@ const formId = computed(() => form.value?.id)
 const updateMutation = updateFormMutationFactory(formId)
 
 const workingFormStore = useWorkingFormStore()
+watch(
+  () => formId.value
+    ? workspaces.value?.find(({ id }) => id === form.value?.workspace_id)
+    : workspace.value,
+  (value) => { workingFormStore.editorWorkspace = value ?? null },
+  { immediate: true },
+)
+onUnmounted(() => { workingFormStore.editorWorkspace = null })
 const crisp = useCrisp()
 const amplitude = useAmplitude()
 
