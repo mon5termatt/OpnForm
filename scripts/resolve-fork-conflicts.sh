@@ -54,6 +54,18 @@ ensure_env_block() {
     printf '\n# Sync CSV download for forms at or below this submission count.\nEXPORT_SYNC_THRESHOLD=5000\n' >> "$file"
   fi
 
+  if ! grep -q 'CUSTOM_DOMAINS_ENABLED' "$file"; then
+    # Prefer inserting above CADDY_* when present.
+    if grep -q '^CADDY_SECRET=' "$file"; then
+      sed -i '/^CADDY_SECRET=/i\
+# Workspace/form custom domains. Self-hosted defaults ON without Caddy; set false to disable.\
+# CUSTOM_DOMAINS_ENABLED=\
+' "$file"
+    else
+      printf '\n# Workspace/form custom domains. Self-hosted defaults ON without Caddy.\n# CUSTOM_DOMAINS_ENABLED=\n' >> "$file"
+    fi
+  fi
+
   if ! grep -qE '^OPNFORM_TELEMETRY_DISABLED=|^OPNFORM_ANONYMOUS_TELEMETRY_DISABLED=' "$file"; then
     cat >> "$file" <<'EOF'
 
@@ -144,6 +156,8 @@ resolve_ours "FORK.md"
 resolve_ours "docker/nginx.conf"
 resolve_ours "docker-compose.yml"
 resolve_ours "client/components/open/forms/FormExportModal.vue"
+resolve_ours "client/components/workspaces/settings/Modal.vue"
+resolve_ours "api/config/custom-domains.php"
 resolve_ours "client/test/nuxt/user-settings-modal.spec.ts"
 
 # Layered README: fork letter on top, upstream docs below.

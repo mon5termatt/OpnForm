@@ -49,6 +49,8 @@ Self-hosted OpnForm should stay usable as free software: run it, study it, fix i
 | Sync export threshold | Default `EXPORT_SYNC_THRESHOLD=5000` so ~1–5k submission forms download in-request |
 | Softened self-hosted OIDC alert copy | Less “buy a license” tone |
 | Dynamic “report issues” / version from git tags | Footer + GHCR `APP_VERSION` |
+| Workspace **Domains** settings on self-hosted | Shown for workspace admins; upstream hides the tab when `self_hosted` |
+| Custom domains without Caddy | `custom-domains.enabled` defaults on when `APP_SELF_HOSTED=true` (override with `CUSTOM_DOMAINS_ENABLED`); Caddy ask-cert still needs `CADDY_*` |
 
 Upstream has absorbed some of these over time (MCP OAuth challenges, IP export validation, signed URL hardening). This fork still carries the self-host defaults and Docker ingress pieces above.
 
@@ -73,6 +75,8 @@ OPNFORM_TELEMETRY_DISABLED=true
 EXPORT_SYNC_THRESHOLD=5000
 MCP_OAUTH_REDIRECT_DOMAINS=...,https://www.cursor.com,...
 TRUSTED_PROXIES=<your reverse-proxy CIDR>   # if Zoraxy/Caddy/Traefik sits in front
+# CUSTOM_DOMAINS_ENABLED=false              # only if you want to hide/disable workspace domains
+# CADDY_SECRET=... CADDY_AUTHORIZED_IPS=... # optional; only for Caddy on-demand TLS
 ```
 
 ## Syncing upstream
@@ -90,8 +94,8 @@ Daily Action: **Sync Upstream Releases**.
 | Path | Strategy |
 | --- | --- |
 | `README.md` | Layered merge (`scripts/merge-fork-readme.sh`) |
-| `LicenseService.php`, `License.vue`, `UpstreamUpdates*`, `telemetry.php`, `ci-cd.yml`, `nginx.conf`, `docker-compose.yml`, `FormExportModal.vue`, fork workflows/scripts, `FORK.md` | Keep **ours** |
-| `api/.env.example` | Take upstream, then re-assert telemetry off, `EXPORT_SYNC_THRESHOLD`, Cursor OAuth domain |
+| `LicenseService.php`, `License.vue`, `UpstreamUpdates*`, `telemetry.php`, `ci-cd.yml`, `nginx.conf`, `docker-compose.yml`, `FormExportModal.vue`, `workspaces/settings/Modal.vue`, `custom-domains.php`, fork workflows/scripts, `FORK.md` | Keep **ours** |
+| `api/.env.example` | Take upstream, then re-assert telemetry off, `EXPORT_SYNC_THRESHOLD`, Cursor OAuth domain, `CUSTOM_DOMAINS_ENABLED` note |
 | `docker/Dockerfile.client` | Take upstream, ensure `NUXT_PUBLIC_GITHUB_REPO_URL` |
 | `users/settings/Modal.vue` | Take upstream, restore Updates tab if missing |
 | Env/docker docs | Prefer upstream, re-add short fork notes when needed |
@@ -107,6 +111,30 @@ gh workflow run "Sync Upstream Releases" --ref license-bypass -f tag=v2.8.8
 
 # local dry-run after a conflicted merge:
 ./scripts/resolve-fork-conflicts.sh v2.8.8
+```
+
+## Upstream “not planned” decisions this fork reverses
+
+These are public upstream issues closed as **not planned** (or paired PRs withdrawn) where the stated reason is keeping a self-hosted capability metered, opt-out, or undocumented rather than shipping the FOSS-friendly default. Other `not_planned` closures (e.g. unreproducible bug reports) are omitted.
+
+| Upstream | Closed | What they refused | What this fork does |
+| --- | --- | --- | --- |
+| [#1502](https://github.com/OpnForm/OpnForm/issues/1502) Domains UI missing on self-hosted; paired [#1503](https://github.com/OpnForm/OpnForm/pull/1503) (enable Domains) closed unmerged | 2026-12-08 | Maintainer: workspace custom domains stay **unavailable in the self-hosted UI** “for now,” even with `CADDY_*` set and even when operators bring their own TLS. A ready PR that showed Domains to self-hosted admins was closed the same day. | Domains tab for workspace admins; `custom-domains.enabled` defaults on when `APP_SELF_HOSTED=true` |
+| [#1398](https://github.com/OpnForm/OpnForm/issues/1398) Make instance telemetry opt-in (hostname phone-home) | 2026-11-06 | Maintainer: keep **opt-out** telemetry, including sending the instance hostname by default for “visibility into self-hosted installations.” | Telemetry **off by default** (`OPNFORM_TELEMETRY_DISABLED=true`) |
+
+### Related: completed, but paywalled for self-hosters
+
+Not every lockout uses the “not planned” button. Some features ship and are then sold back to people already hosting the code:
+
+| Upstream | Notes |
+| --- | --- |
+| [#370](https://github.com/OpnForm/OpnForm/issues/370) SSO / OIDC | Marked completed when OIDC landed; self-hosted access is gated behind a paid license. Community replies cite [sso.tax](https://sso.tax/) and non-profits; maintainer response frames SSO as how they “identify” larger businesses with budget. This fork’s license bypass unlocks licensed feature gates locally (Enterprise code under `api/app/Enterprise/` still has its own terms if you use it). |
+
+Snapshot checked against `OpnForm/OpnForm` closed issues with `state_reason=not_planned` (2026-12-11). Re-run:
+
+```bash
+gh api --paginate 'repos/OpnForm/OpnForm/issues?state=closed&per_page=100' \
+  --jq '[.[] | select(.state_reason=="not_planned") | {number, title, html_url, closed_at}]'
 ```
 
 ## What we intentionally do not do

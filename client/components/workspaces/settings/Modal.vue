@@ -91,8 +91,9 @@ const accountSettingsShortcut = {
   icon: 'i-heroicons-user',
   onClick: switchToUserSettings
 }
+// Self-hosted: show Domains for workspace admins (this fork). Upstream hides it behind !self_hosted.
 const showDomainsSettings = computed(() => {
-  return !!workspace.value && workspace.value.is_admin && !useFeatureFlag('self_hosted')
+  return !!workspace.value && workspace.value.is_admin
 })
 
 // Modal state is now derived from the presence of an active tab

@@ -21,6 +21,8 @@ People who want FOSS want **free**. Free as in freedom, and free as in not renti
 
 When ordinary self-hosted capabilities (removing branding, connecting Slack or Discord, using a custom domain, adding a few seats, enabling IP tracking) become paywalled checkboxes, the software stops feeling free. When those paid features ship broken, it stops feeling honest.
 
+Public receipts live in **[FORK.md → Upstream “not planned”](./FORK.md#upstream-not-planned-decisions-this-fork-reverses)**: Domains UI deliberately withheld on self-hosted ([#1502](https://github.com/OpnForm/OpnForm/issues/1502) / closed PR [#1503](https://github.com/OpnForm/OpnForm/pull/1503)), telemetry kept opt-out with hostname phone-home ([#1398](https://github.com/OpnForm/OpnForm/issues/1398)), and OIDC SSO sold back to self-hosters ([#370](https://github.com/OpnForm/OpnForm/issues/370)).
+
 ### On bugs, issues, and PRs
 
 While running this software in production, I have found **multiple** real bugs. I am fixing them here for operators who need a working self-hosted instance.
