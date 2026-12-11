@@ -50,6 +50,8 @@ OpnForm’s Enterprise terms still apply to proprietary Enterprise code if you u
 - Ships practical production fixes found while operating self-hosted instances. One example: submission CSV export failed on forms with IP tracking enabled because the UI sent an `ip_address` column the export API rejected. There are others. They stay here until upstream changes course.
 - Publishes container images for this branch via GHCR for operators who want the patched FOSS build.
 
+Full inventory of fork deltas (license bypass, Docker/MCP ingress, sync automation, env knobs): **[FORK.md](./FORK.md)**.
+
 This is not affiliated with or endorsed by the OpnForm authors.
 
 ## Upstream OpnForm
