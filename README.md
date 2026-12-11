@@ -13,7 +13,7 @@ FOSS users are not a conversion funnel. They chose free software on purpose.
 
 ## An open letter to OpnForm
 
-> Posted 12 July 2026. As of this writing: **116 days** with no course correction.
+> Posted 12 July 2026. As of this writing: **152 days** with no course correction.
 
 Please do the right thing. Stop enshittifying a FOSS project.
 

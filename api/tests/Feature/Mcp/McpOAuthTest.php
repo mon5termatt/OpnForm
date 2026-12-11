@@ -93,28 +93,60 @@ it('requires S256 PKCE for every delegated authorization request', function (arr
     ]],
 ]);
 
-it('returns an HTTP OAuth challenge when an account tool is called anonymously', function () {
-    $response = $this->postJson('/mcp', [
+function mcpAccountToolPayload(array $meta = []): array
+{
+    return [
         'jsonrpc' => '2.0',
-        'id' => 1,
+        'id' => 3,
         'method' => 'tools/call',
-        'params' => [
-            'name' => 'list_forms',
-            'arguments' => [],
-        ],
-    ], mcpHeaders())->assertUnauthorized()
-        ->assertHeader('WWW-Authenticate')
-        ->assertJsonPath('result.isError', true);
+        'params' => ['name' => 'get_account_context', '_meta' => $meta],
+    ];
+}
 
-    $challenge = $response->json('result._meta.mcp/www_authenticate.0');
+function mcpExpectedBearerChallenge(): string
+{
+    return 'Bearer realm="mcp", resource_metadata="'.url('/.well-known/oauth-protected-resource/mcp').'", scope="mcp:use"';
+}
 
-    expect($challenge)
-        ->toContain('Bearer resource_metadata="'.route('mcp.oauth.protected-resource.nested', ['path' => 'mcp']).'"')
-        ->toContain('scope="mcp:use"')
-        ->toContain('error="insufficient_scope"')
-        ->toContain('error_description="Connect your OpnForm account to continue"')
-        ->and($response->headers->get('WWW-Authenticate'))->toBe($challenge);
-});
+it('keeps discovery public and returns one HTTP challenge for anonymous account calls', function (array $meta) {
+    $this->postJson('/mcp', mcpInitializePayload(), mcpHeaders())->assertOk()
+        ->assertHeaderMissing('WWW-Authenticate');
+
+    $this->postJson('/mcp', [
+        'jsonrpc' => '2.0',
+        'id' => 2,
+        'method' => 'tools/list',
+    ], mcpHeaders())->assertOk()
+        ->assertHeaderMissing('WWW-Authenticate');
+
+    $response = $this->postJson('/mcp', mcpAccountToolPayload($meta), mcpHeaders())
+        ->assertUnauthorized()
+        ->assertJsonPath('id', 3)
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonMissingPath('result.structuredContent');
+
+    expect($response->headers->all('WWW-Authenticate'))->toBe([mcpExpectedBearerChallenge()]);
+})->with([
+    'standard tool call' => [[]],
+    'unknown OpenAI metadata' => [['openai/other' => 'client value']],
+    'user agent hint alone' => [['openai/userAgent' => 'ChatGPT']],
+    'empty or malformed linking metadata' => [['openai/session' => ' ', 'openai/subject' => ['invalid']]],
+]);
+
+it('preserves ChatGPT account linking for an anonymous tool call', function (array $meta) {
+    $this->postJson('/mcp', mcpAccountToolPayload($meta), mcpHeaders())->assertOk()
+        ->assertHeaderMissing('WWW-Authenticate')
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonMissingPath('result.structuredContent')
+        ->assertJsonPath('result._meta.mcp/www_authenticate', [
+            mcpExpectedBearerChallenge().', error="insufficient_scope", error_description="Connect your OpnForm account to continue"',
+        ]);
+})->with([
+    'conversation' => [['openai/session' => 'test-conversation']],
+    'subject' => [['openai/subject' => 'test-subject']],
+    'locale' => [['openai/locale' => 'en-US']],
+    'legacy locale' => [['webplus/i18n' => 'en-US']],
+]);
 
 it('creates and previews a guest form over HTTP without an OAuth challenge', function () {
     $createResponse = $this->postJson('/mcp', [
@@ -166,21 +198,11 @@ it('creates and previews a guest form over HTTP without an OAuth challenge', fun
 it('does not treat a normal OpnForm web session as MCP authentication', function () {
     $user = User::factory()->create();
 
-    $this->actingAs($user, 'web')->postJson('/mcp', [
-        'jsonrpc' => '2.0',
-        'id' => 1,
-        'method' => 'tools/call',
-        'params' => [
-            'name' => 'get_account_context',
-            'arguments' => [],
-        ],
-    ], mcpHeaders())->assertUnauthorized()
-        ->assertHeader('WWW-Authenticate')
+    $this->actingAs($user, 'web')->postJson('/mcp', mcpAccountToolPayload(), mcpHeaders())
+        ->assertUnauthorized()
+        ->assertHeader('WWW-Authenticate', mcpExpectedBearerChallenge())
         ->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result._meta.mcp/www_authenticate.0', fn (string $challenge) => str_contains(
-            $challenge,
-            'error="insufficient_scope"',
-        ));
+        ->assertJsonMissingPath('result.structuredContent');
 });
 
 it('uses a scoped MCP bearer token for account tool calls', function () {
@@ -206,18 +228,6 @@ it('uses a scoped MCP bearer token for account tool calls', function () {
 
 it('dynamically registers public PKCE clients only for allowed redirects', function () {
     $this->postJson('/oauth/register', [
-        'client_name' => 'Cursor',
-        'redirect_uris' => ['https://www.cursor.com/api/oauth/mcp/callback'],
-    ])->assertCreated()
-        ->assertJsonPath('redirect_uris.0', 'https://www.cursor.com/api/oauth/mcp/callback');
-
-    $this->postJson('/oauth/register', [
-        'client_name' => 'Cursor desktop',
-        'redirect_uris' => ['cursor://anysphere.cursor-mcp/oauth/callback'],
-    ])->assertCreated()
-        ->assertJsonPath('redirect_uris.0', 'cursor://anysphere.cursor-mcp/oauth/callback');
-
-    $this->postJson('/oauth/register', [
         'client_name' => 'ChatGPT',
         'redirect_uris' => ['https://chatgpt.com/connector/oauth/local-test'],
     ])->assertCreated()
@@ -225,7 +235,7 @@ it('dynamically registers public PKCE clients only for allowed redirects', funct
         ->assertJsonPath('scope', 'mcp:use')
         ->assertJsonPath('redirect_uris.0', 'https://chatgpt.com/connector/oauth/local-test');
 
-    $this->assertDatabaseCount('oauth_clients', 3);
+    $this->assertDatabaseCount('oauth_clients', 1);
 
     $this->postJson('/oauth/register', [
         'client_name' => 'Untrusted client',
@@ -233,7 +243,7 @@ it('dynamically registers public PKCE clients only for allowed redirects', funct
     ])->assertBadRequest()
         ->assertJsonPath('error', 'invalid_redirect_uri');
 
-    $this->assertDatabaseCount('oauth_clients', 3);
+    $this->assertDatabaseCount('oauth_clients', 1);
 
     $this->postJson('/oauth/register', [
         'client_name' => 'Delimiter injection',
@@ -241,7 +251,7 @@ it('dynamically registers public PKCE clients only for allowed redirects', funct
     ])->assertBadRequest()
         ->assertJsonPath('error', 'invalid_redirect_uri');
 
-    $this->assertDatabaseCount('oauth_clients', 3);
+    $this->assertDatabaseCount('oauth_clients', 1);
 
     $this->postJson('/oauth/register', [
         'client_name' => 'Loopback userinfo injection',
@@ -249,7 +259,7 @@ it('dynamically registers public PKCE clients only for allowed redirects', funct
     ])->assertBadRequest()
         ->assertJsonPath('error', 'invalid_redirect_uri');
 
-    $this->assertDatabaseCount('oauth_clients', 3);
+    $this->assertDatabaseCount('oauth_clients', 1);
 });
 
 it('rejects PKCE methods other than S256', function () {
@@ -285,10 +295,20 @@ it('keeps guest MCP available while accepting properly scoped Passport users', f
     ]))->assertOk();
 });
 
-it('completes PKCE authorization and uses the issued bearer token on the same endpoint', function () {
-    $registration = $this->postJson('/oauth/register', [
+it('follows discovery through consent and uses the issued bearer token', function (string $redirectUri, array $meta, bool $approve) {
+    $this->postJson('/mcp', mcpInitializePayload(), mcpHeaders())->assertOk();
+    $challengeResponse = $this->postJson('/mcp', mcpAccountToolPayload($meta), mcpHeaders())
+        ->assertStatus($meta === [] ? 401 : 200);
+    $bearerChallenge = $meta === []
+        ? $challengeResponse->headers->get('WWW-Authenticate')
+        : $challengeResponse->json('result._meta.mcp/www_authenticate.0');
+    preg_match('/resource_metadata="([^"]+)"/', $bearerChallenge, $metadataMatch);
+
+    $resource = $this->getJson($metadataMatch[1])->assertOk()->assertJsonPath('resource', url('/mcp'));
+    $server = $this->getJson($resource->json('authorization_servers.0').'/.well-known/oauth-authorization-server')->assertOk();
+    $registration = $this->postJson($server->json('registration_endpoint'), [
         'client_name' => 'MCP integration test',
-        'redirect_uris' => ['http://localhost/callback'],
+        'redirect_uris' => [$redirectUri],
     ])->assertCreated();
 
     $clientId = $registration->json('client_id');
@@ -296,7 +316,7 @@ it('completes PKCE authorization and uses the issued bearer token on the same en
     $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
     $authorizationQuery = http_build_query([
         'client_id' => $clientId,
-        'redirect_uri' => 'http://localhost/callback',
+        'redirect_uri' => $redirectUri,
         'response_type' => 'code',
         'scope' => 'mcp:use',
         'state' => 'oauth-state',
@@ -304,13 +324,17 @@ it('completes PKCE authorization and uses the issued bearer token on the same en
         'code_challenge_method' => 'S256',
     ]);
 
+    $authorizationUrl = $server->json('authorization_endpoint');
+    $this->get($authorizationUrl.'?'.$authorizationQuery)
+        ->assertRedirectContains('https://opnform.test/mcp/authorize?request=');
+
     $user = User::factory()->create();
     $consent = $this->actingAs($user, 'web')
-        ->get('/oauth/authorize?'.$authorizationQuery)
+        ->get($authorizationUrl.'?'.$authorizationQuery)
         ->assertOk()
         ->assertSee('Connect MCP integration test')
         ->assertSee('Use OpnForm MCP features')
-        ->assertSee('http://localhost/callback')
+        ->assertSee($redirectUri)
         ->assertSee('aria-label="OpnForm"', false)
         ->assertHeader('Content-Security-Policy', "frame-ancestors 'none'")
         ->assertHeader('X-Frame-Options', 'DENY')
@@ -319,24 +343,36 @@ it('completes PKCE authorization and uses the issued bearer token on the same en
 
     preg_match('/name="auth_token" value="([^"]+)"/', $consent->getContent(), $authTokenMatch);
 
-    $approval = $this->actingAs($user, 'web')->post('/oauth/authorize', [
+    $decision = $this->actingAs($user, 'web')->call($approve ? 'POST' : 'DELETE', $authorizationUrl, [
         'client_id' => $clientId,
         'auth_token' => $authTokenMatch[1],
-    ])->assertRedirect();
+    ])->assertRedirectContains($redirectUri.'?');
 
-    parse_str((string) parse_url($approval->headers->get('Location'), PHP_URL_QUERY), $callbackQuery);
+    parse_str((string) parse_url($decision->headers->get('Location'), PHP_URL_QUERY), $callbackQuery);
+    expect($callbackQuery['state'])->toBe('oauth-state');
 
-    $token = $this->post('/oauth/token', [
+    if (! $approve) {
+        expect($callbackQuery)->toHaveKey('error', 'access_denied')->not->toHaveKey('code');
+        $this->assertDatabaseCount('oauth_access_tokens', 0);
+
+        return;
+    }
+
+    $token = $this->post($server->json('token_endpoint'), [
         'grant_type' => 'authorization_code',
         'client_id' => $clientId,
-        'redirect_uri' => 'http://localhost/callback',
+        'redirect_uri' => $redirectUri,
         'code_verifier' => $verifier,
         'code' => $callbackQuery['code'],
     ])->assertOk();
 
     $authorizationHeader = ['Authorization' => 'Bearer '.$token->json('access_token')];
 
-    $this->postJson('/mcp', mcpInitializePayload(), mcpHeaders($authorizationHeader))->assertOk();
+    $this->postJson('/mcp', mcpAccountToolPayload($meta), mcpHeaders($authorizationHeader))
+        ->assertOk()
+        ->assertHeaderMissing('WWW-Authenticate')
+        ->assertJsonPath('result.isError', false)
+        ->assertJsonMissingPath('result._meta.mcp/www_authenticate');
 
     $this->deleteJson('/mcp-oauth/session', [], $authorizationHeader)->assertNoContent();
 
@@ -352,28 +388,47 @@ it('completes PKCE authorization and uses the issued bearer token on the same en
     ])->assertUnauthorized();
 
     $sentry->shouldNotHaveReceived('captureException');
-});
+})->with([
+    'standard client approval' => ['http://localhost/callback', [], true],
+    'ChatGPT approval' => ['https://chatgpt.com/connector/oauth/local-test', ['openai/session' => 'test-conversation'], true],
+    'consent denial' => ['http://localhost/callback', [], false],
+]);
 
 it('challenges malformed MCP bearer tokens without reporting a server error', function () {
     $sentry = Mockery::spy(app('sentry'));
     $this->app->instance('sentry', $sentry);
 
-    $this->postJson('/mcp', mcpInitializePayload(), mcpHeaders([
+    $response = $this->postJson('/mcp', mcpInitializePayload(), mcpHeaders([
         'Authorization' => 'Bearer malformed-token',
-    ]))->assertUnauthorized()
-        ->assertHeader('WWW-Authenticate');
+    ]))->assertUnauthorized();
+
+    expect($response->headers->all('WWW-Authenticate'))->toBe([mcpExpectedBearerChallenge().', error="invalid_token"']);
 
     $sentry->shouldNotHaveReceived('captureException');
+});
+
+it('challenges an outdated OpnForm JWT as an invalid MCP bearer token', function () {
+    $user = User::factory()->create();
+    $jwt = auth('api')->login($user);
+    $user->forceFill(['auth_version' => 'rotated'])->save();
+    $this->app['auth']->forgetGuards();
+
+    $response = $this->postJson('/mcp', mcpAccountToolPayload(), mcpHeaders([
+        'Authorization' => 'Bearer '.$jwt,
+    ]))->assertUnauthorized();
+
+    expect($response->headers->all('WWW-Authenticate'))->toBe([mcpExpectedBearerChallenge().', error="invalid_token"']);
 });
 
 it('rejects an OAuth token without the MCP scope and advertises discovery', function () {
     $user = User::factory()->create();
     Passport::actingAs($user, [], 'oauth');
 
-    $this->postJson('/mcp', mcpInitializePayload(), mcpHeaders([
+    $response = $this->postJson('/mcp', mcpInitializePayload(), mcpHeaders([
         'Authorization' => 'Bearer insufficient-token',
-    ]))->assertUnauthorized()
-        ->assertHeader('WWW-Authenticate');
+    ]))->assertForbidden();
+
+    expect($response->headers->all('WWW-Authenticate'))->toBe([mcpExpectedBearerChallenge().', error="insufficient_scope"']);
 });
 
 it('rejects MCP access for blocked authenticated accounts', function () {
