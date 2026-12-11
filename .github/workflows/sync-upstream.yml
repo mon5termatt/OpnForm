@@ -2,7 +2,8 @@ name: Sync Upstream Releases
 
 # Poll OpnForm/OpnForm for new release tags, merge into license-bypass,
 # and push so publish-ghcr rebuilds. License-bypass commits ride along
-# with the merge; conflicts open an issue instead of force-pushing.
+# with the merge; known fork conflicts auto-resolve. Remaining conflicts
+# open an issue instead of force-pushing.
 
 on:
   schedule:
@@ -89,6 +90,8 @@ jobs:
         id: merge
         run: |
           TARGET_TAG="${{ steps.target.outputs.target_tag }}"
+          chmod +x scripts/merge-fork-readme.sh scripts/resolve-fork-conflicts.sh
+
           set +e
           git merge "$TARGET_TAG" \
             -m "Merge upstream OpnForm ${TARGET_TAG} into license-bypass."
@@ -96,12 +99,11 @@ jobs:
           set -e
 
           if [ $status -eq 0 ]; then
-            # Still refresh README so upstream docs land below the fork letter.
-            chmod +x scripts/merge-fork-readme.sh
-            scripts/merge-fork-readme.sh "$TARGET_TAG"
-            if ! git diff --quiet -- README.md; then
-              git add README.md
-              git commit -m "Refresh README: keep fork letter, append upstream ${TARGET_TAG} docs."
+            # Clean merge: still refresh README + re-assert fork env markers.
+            scripts/resolve-fork-conflicts.sh "$TARGET_TAG" || true
+            git add -A
+            if ! git diff --quiet --cached; then
+              git commit -m "Refresh fork markers after upstream ${TARGET_TAG}."
             fi
             echo "merge_failed=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -111,27 +113,23 @@ jobs:
           echo "Merge conflicts before auto-resolve:"
           printf '%s\n' "$CONFLICTS"
 
-          # README conflicts are expected on this fork: keep our letter/snippets
-          # and append the upstream README below the markers.
-          if printf '%s\n' "$CONFLICTS" | grep -qx 'README.md'; then
-            chmod +x scripts/merge-fork-readme.sh
-            scripts/merge-fork-readme.sh "$TARGET_TAG"
-            git add README.md
-            echo "Auto-resolved README.md (fork snippets + upstream below)."
-          fi
+          set +e
+          scripts/resolve-fork-conflicts.sh "$TARGET_TAG"
+          resolve_status=$?
+          set -e
 
           REMAINING=$(git diff --name-only --diff-filter=U | paste -sd, - || true)
-          if [ -n "$REMAINING" ]; then
+          if [ -n "$REMAINING" ] || [ "$resolve_status" -ne 0 ]; then
             echo "merge_failed=true" >> "$GITHUB_OUTPUT"
-            echo "conflicts=${REMAINING}" >> "$GITHUB_OUTPUT"
-            echo "Remaining merge conflicts: ${REMAINING}"
+            echo "conflicts=${REMAINING:-unknown}" >> "$GITHUB_OUTPUT"
+            echo "Remaining merge conflicts: ${REMAINING:-unknown}"
             git merge --abort || true
             exit 0
           fi
 
           git commit --no-edit
           echo "merge_failed=false" >> "$GITHUB_OUTPUT"
-          echo "Merge completed after auto-resolving README.md."
+          echo "Merge completed after auto-resolving known fork conflicts."
 
       - name: Push license-bypass
         if: steps.target.outputs.already_synced != 'true' && steps.merge.outputs.merge_failed != 'true'
@@ -171,11 +169,13 @@ jobs:
           fi
           set +e
           gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body "$(cat <<EOF
-          Automatic sync from \`OpnForm/OpnForm\` release \`${TARGET_TAG}\` into \`license-bypass\` hit a merge conflict.
+          Automatic sync from \`OpnForm/OpnForm\` release \`${TARGET_TAG}\` into \`license-bypass\` hit a merge conflict that auto-resolve could not clear.
 
           - Current branch describe: \`${CURRENT_TAG}\`
           - Target release: \`${TARGET_TAG}\`
-          - Conflicted files: \`${CONFLICTS:-unknown}\`
+          - Remaining conflicted files: \`${CONFLICTS:-unknown}\`
+
+          Known fork paths (README, license, CI, telemetry, nginx, export modal, etc.) are auto-resolved by \`scripts/resolve-fork-conflicts.sh\`. Only unexpected files should reach this issue.
 
           Resolve manually (keep the local-bypass license behavior), then push to trigger the image rebuild:
 
@@ -183,7 +183,7 @@ jobs:
           git fetch upstream --tags
           git checkout license-bypass
           git merge ${TARGET_TAG}
-          # fix conflicts, keep the local-bypass license behavior
+          # fix remaining conflicts; see FORK.md
           git push origin license-bypass
           \`\`\`
           EOF

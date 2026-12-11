@@ -80,9 +80,23 @@ TRUSTED_PROXIES=<your reverse-proxy CIDR>   # if Zoraxy/Caddy/Traefik sits in fr
 Daily Action: **Sync Upstream Releases**.
 
 - Merges the latest OpnForm release tag into `license-bypass`
-- Auto-rebuilds `README.md` (fork section + upstream docs)
-- Opens a GitHub issue only for **non-README** merge conflicts
+- Runs `scripts/resolve-fork-conflicts.sh` so recurring fork conflicts do not halt the sync
+- Auto-rebuilds `README.md` (fork letter on top, upstream README below)
+- Opens a GitHub issue only for **remaining** conflicts the script cannot resolve
 - Triggers **Publish GHCR Images** after a successful push
+
+### Auto-resolved conflict strategies
+
+| Path | Strategy |
+| --- | --- |
+| `README.md` | Layered merge (`scripts/merge-fork-readme.sh`) |
+| `LicenseService.php`, `License.vue`, `UpstreamUpdates*`, `telemetry.php`, `ci-cd.yml`, `nginx.conf`, `docker-compose.yml`, `FormExportModal.vue`, fork workflows/scripts, `FORK.md` | Keep **ours** |
+| `api/.env.example` | Take upstream, then re-assert telemetry off, `EXPORT_SYNC_THRESHOLD`, Cursor OAuth domain |
+| `docker/Dockerfile.client` | Take upstream, ensure `NUXT_PUBLIC_GITHUB_REPO_URL` |
+| `users/settings/Modal.vue` | Take upstream, restore Updates tab if missing |
+| Env/docker docs | Prefer upstream, re-add short fork notes when needed |
+
+Anything else (for example novel MCP route/test refactors) still opens an issue for a human pass.
 
 Manual:
 
@@ -90,6 +104,9 @@ Manual:
 gh workflow run "Sync Upstream Releases" --ref license-bypass
 # or with a tag:
 gh workflow run "Sync Upstream Releases" --ref license-bypass -f tag=v2.8.8
+
+# local dry-run after a conflicted merge:
+./scripts/resolve-fork-conflicts.sh v2.8.8
 ```
 
 ## What we intentionally do not do
