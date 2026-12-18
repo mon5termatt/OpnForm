@@ -98,6 +98,7 @@ Daily Action: **Sync Upstream Releases**.
 | `api/.env.example` | Take upstream, then re-assert telemetry off, `EXPORT_SYNC_THRESHOLD`, Cursor OAuth domain, `CUSTOM_DOMAINS_ENABLED` note |
 | `docker/Dockerfile.client` | Take upstream, ensure `NUXT_PUBLIC_GITHUB_REPO_URL` |
 | `users/settings/Modal.vue` | Take upstream, restore Updates tab if missing |
+| `useFormIntegrations.js` | Take upstream, restore fork `can()` integration gating |
 | Env/docker docs | Prefer upstream, re-add short fork notes when needed |
 
 Anything else (for example novel MCP route/test refactors) still opens an issue for a human pass.

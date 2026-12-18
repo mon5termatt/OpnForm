@@ -160,6 +160,41 @@ resolve_ours "client/components/workspaces/settings/Modal.vue"
 resolve_ours "api/config/custom-domains.php"
 resolve_ours "client/test/nuxt/user-settings-modal.spec.ts"
 
+# Keep fork license-bypass integration gating, but take upstream workspaceTier support.
+if conflicted "client/composables/query/forms/useFormIntegrations.js"; then
+  git checkout --theirs -- "client/composables/query/forms/useFormIntegrations.js"
+  python3 - <<'PY'
+from pathlib import Path
+path = Path("client/composables/query/forms/useFormIntegrations.js")
+text = path.read_text()
+text = text.replace(
+    "const { currentWorkspaceTier, tierMeetsRequirement } = useWorkspaceAbilities()",
+    "const { currentWorkspaceTier, tierMeetsRequirement, can } = useWorkspaceAbilities()",
+)
+old = """        const requiredTier = integration.required_tier || 'free'
+        enrichedIntegrations.set(key, {
+          ...integration,
+          id: key,
+          requires_upgrade: !tierMeetsRequirement(toValue(workspaceTier) ?? currentWorkspaceTier.value, requiredTier),
+        })"""
+new = """        const requiredTier = integration.required_tier || 'free'
+        // Prefer feature entitlements (self-hosted license) over raw tier labels.
+        const hasIntegrationFeature = can(`integrations.${key}`)
+        const meetsTier = tierMeetsRequirement(toValue(workspaceTier) ?? currentWorkspaceTier.value, requiredTier)
+        enrichedIntegrations.set(key, {
+          ...integration,
+          id: key,
+          requires_upgrade: requiredTier !== 'free' && !hasIntegrationFeature && !meetsTier,
+        })"""
+if old not in text:
+    raise SystemExit("useFormIntegrations.js upstream shape changed; resolve manually")
+path.write_text(text.replace(old, new, 1))
+print(f"restored fork integration gating in {path}")
+PY
+  git add -- "client/composables/query/forms/useFormIntegrations.js"
+  echo "auto-resolve theirs+fork-gating: client/composables/query/forms/useFormIntegrations.js"
+fi
+
 # Layered README: fork letter on top, upstream docs below.
 if conflicted "README.md" || [ -f README.md ]; then
   chmod +x scripts/merge-fork-readme.sh

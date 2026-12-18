@@ -5,7 +5,7 @@ import { unref } from 'vue'
 import { useFeatureFlag } from '~/composables/useFeatureFlag.js'
 import { useWorkspaceAbilities } from '~/composables/useWorkspaceAbilities.js'
 
-export function useFormIntegrations() {
+export function useFormIntegrations({ workspaceTier } = {}) {
   const queryClient = useQueryClient()
   const { currentWorkspaceTier, tierMeetsRequirement, can } = useWorkspaceAbilities()
 
@@ -27,7 +27,7 @@ export function useFormIntegrations() {
         const requiredTier = integration.required_tier || 'free'
         // Prefer feature entitlements (self-hosted license) over raw tier labels.
         const hasIntegrationFeature = can(`integrations.${key}`)
-        const meetsTier = tierMeetsRequirement(currentWorkspaceTier.value, requiredTier)
+        const meetsTier = tierMeetsRequirement(toValue(workspaceTier) ?? currentWorkspaceTier.value, requiredTier)
         enrichedIntegrations.set(key, {
           ...integration,
           id: key,
