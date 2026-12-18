@@ -1,14 +1,14 @@
 <?php
 
 $caddyConfigured = ! empty(env('CADDY_SECRET')) && ! empty(env('CADDY_AUTHORIZED_IPS', ''));
-$selfHosted = filter_var(env('APP_SELF_HOSTED', true), FILTER_VALIDATE_BOOLEAN);
 
-// Explicit override wins. Otherwise self-hosted enables workspace/form custom domains
-// without requiring Caddy on-demand TLS (bring your own reverse proxy). Cloud still
-// requires Caddy env unless CUSTOM_DOMAINS_ENABLED is set.
+// Serving custom domains still depends on the Caddy/on-demand TLS path (or an
+// explicit override). Do not default this on for self-hosted: Docker ships
+// NUXT_PUBLIC_APP_URL=/, and enabling the flag makes the client treat the
+// instance host as a custom domain and redirect-loop.
 $enabled = env('CUSTOM_DOMAINS_ENABLED') !== null
     ? filter_var(env('CUSTOM_DOMAINS_ENABLED'), FILTER_VALIDATE_BOOLEAN)
-    : ($selfHosted || $caddyConfigured);
+    : $caddyConfigured;
 
 return [
 

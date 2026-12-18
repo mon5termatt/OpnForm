@@ -101,10 +101,18 @@ export const getDomain = function (url) {
  * Returns true if the app is running on a custom domain, false otherwise.
  * @returns {boolean}
  */
+export const hasCanonicalAppUrl = function (appUrl) {
+  return Boolean(appUrl) && !String(appUrl).startsWith('/')
+}
+
 export const customDomainUsed = function () {
   const config = useRuntimeConfig()
   if (!useFeatureFlag('custom_domains')) return false
-  const appDomain = getDomain(config.public.appUrl)
+  const appUrl = config.public.appUrl
+  // Docker images default NUXT_PUBLIC_APP_URL=/. Without a canonical host,
+  // every request looks like a foreign domain and the middleware redirect-loops.
+  if (!hasCanonicalAppUrl(appUrl)) return false
+  const appDomain = getDomain(appUrl)
   const host = getHost()
 
   return host !== appDomain && getDomain(host) !== appDomain

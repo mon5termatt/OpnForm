@@ -50,7 +50,7 @@ Self-hosted OpnForm should stay usable as free software: run it, study it, fix i
 | Softened self-hosted OIDC alert copy | Less “buy a license” tone |
 | Dynamic “report issues” / version from git tags | Footer + GHCR `APP_VERSION` |
 | Workspace **Domains** settings on self-hosted | Shown for workspace admins; upstream hides the tab when `self_hosted` |
-| Custom domains without Caddy | `custom-domains.enabled` defaults on when `APP_SELF_HOSTED=true` (override with `CUSTOM_DOMAINS_ENABLED`); Caddy ask-cert still needs `CADDY_*` |
+| Custom-domain serving stays Caddy-gated | Do not default `custom-domains.enabled` on for self-hosted: Docker `NUXT_PUBLIC_APP_URL=/` plus that flag redirect-loops the main site. Override with `CUSTOM_DOMAINS_ENABLED` only when the public app URL is a real host |
 
 Upstream has absorbed some of these over time (MCP OAuth challenges, IP export validation, signed URL hardening). This fork still carries the self-host defaults and Docker ingress pieces above.
 
@@ -75,8 +75,8 @@ OPNFORM_TELEMETRY_DISABLED=true
 EXPORT_SYNC_THRESHOLD=5000
 MCP_OAUTH_REDIRECT_DOMAINS=...,https://www.cursor.com,...
 TRUSTED_PROXIES=<your reverse-proxy CIDR>   # if Zoraxy/Caddy/Traefik sits in front
-# CUSTOM_DOMAINS_ENABLED=false              # only if you want to hide/disable workspace domains
-# CADDY_SECRET=... CADDY_AUTHORIZED_IPS=... # optional; only for Caddy on-demand TLS
+# CUSTOM_DOMAINS_ENABLED=true               # only with a real NUXT_PUBLIC_APP_URL and custom-domain proxy headers
+# CADDY_SECRET=... CADDY_AUTHORIZED_IPS=... # enables custom-domain serving / on-demand TLS
 ```
 
 ## Syncing upstream
@@ -119,7 +119,7 @@ These are public upstream issues closed as **not planned** (or paired PRs withdr
 
 | Upstream | Closed | What they refused | What this fork does |
 | --- | --- | --- | --- |
-| [#1502](https://github.com/OpnForm/OpnForm/issues/1502) Domains UI missing on self-hosted; paired [#1503](https://github.com/OpnForm/OpnForm/pull/1503) (enable Domains) closed unmerged | 2026-12-08 | Maintainer: workspace custom domains stay **unavailable in the self-hosted UI** “for now,” even with `CADDY_*` set and even when operators bring their own TLS. A ready PR that showed Domains to self-hosted admins was closed the same day. | Domains tab for workspace admins; `custom-domains.enabled` defaults on when `APP_SELF_HOSTED=true` |
+| [#1502](https://github.com/OpnForm/OpnForm/issues/1502) Domains UI missing on self-hosted; paired [#1503](https://github.com/OpnForm/OpnForm/pull/1503) (enable Domains) closed unmerged | 2026-12-08 | Maintainer: workspace custom domains stay **unavailable in the self-hosted UI** “for now,” even with `CADDY_*` set and even when operators bring their own TLS. A ready PR that showed Domains to self-hosted admins was closed the same day. | Domains tab for workspace admins; serving stays off unless Caddy/`CUSTOM_DOMAINS_ENABLED` |
 | [#1398](https://github.com/OpnForm/OpnForm/issues/1398) Make instance telemetry opt-in (hostname phone-home) | 2026-11-06 | Maintainer: keep **opt-out** telemetry, including sending the instance hostname by default for “visibility into self-hosted installations.” | Telemetry **off by default** (`OPNFORM_TELEMETRY_DISABLED=true`) |
 
 ### Related: completed, but paywalled for self-hosters

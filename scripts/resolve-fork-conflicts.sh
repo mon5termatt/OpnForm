@@ -58,11 +58,11 @@ ensure_env_block() {
     # Prefer inserting above CADDY_* when present.
     if grep -q '^CADDY_SECRET=' "$file"; then
       sed -i '/^CADDY_SECRET=/i\
-# Workspace/form custom domains. Self-hosted defaults ON without Caddy; set false to disable.\
+# Workspace/form custom-domain serving. On only with CADDY_* unless overridden.\
 # CUSTOM_DOMAINS_ENABLED=\
 ' "$file"
     else
-      printf '\n# Workspace/form custom domains. Self-hosted defaults ON without Caddy.\n# CUSTOM_DOMAINS_ENABLED=\n' >> "$file"
+      printf '\n# Workspace/form custom-domain serving. On only with CADDY_* unless overridden.\n# CUSTOM_DOMAINS_ENABLED=\n' >> "$file"
     fi
   fi
 
