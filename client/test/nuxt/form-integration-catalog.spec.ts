@@ -15,13 +15,13 @@ vi.mock('~/composables/useWorkspaceAbilities.js', () => ({
   }),
 }))
 
-it('uses the form workspace tier for paid integrations even if the selected workspace is free', () => {
-  const formWorkspaceTier = ref('pro')
+it('keeps catalog integrations available on this fork regardless of workspace tier', () => {
+  const formWorkspaceTier = ref('free')
   const { availableIntegrations } = useFormIntegrations({ workspaceTier: formWorkspaceTier })
 
-  expect(useFormIntegrations().availableIntegrations.value.get('slack').requires_upgrade).toBe(true)
+  expect(useFormIntegrations().availableIntegrations.value.get('slack').requires_upgrade).toBe(false)
   expect(availableIntegrations.value.get('slack').requires_upgrade).toBe(false)
 
-  formWorkspaceTier.value = 'free'
-  expect(availableIntegrations.value.get('slack').requires_upgrade).toBe(true)
+  formWorkspaceTier.value = 'pro'
+  expect(availableIntegrations.value.get('slack').requires_upgrade).toBe(false)
 })

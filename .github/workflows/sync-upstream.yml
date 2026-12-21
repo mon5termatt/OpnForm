@@ -194,5 +194,11 @@ jobs:
             echo "Could not open a GitHub issue (Issues may be disabled on this fork)."
             echo "Manual merge required: ${CURRENT_TAG} -> ${TARGET_TAG}"
             echo "Conflicted files: ${CONFLICTS:-unknown}"
-            exit 0
           fi
+          # Hand leftover conflicts to the fixer workflow. Pin --repo: after adding
+          # the upstream remote, gh can target OpnForm/OpnForm.
+          gh workflow run fix-upstream-conflicts.yml \
+            --repo "${{ github.repository }}" \
+            --ref license-bypass \
+            -f tag="${TARGET_TAG}" \
+            || echo "Could not dispatch Fix Upstream Sync Conflicts."

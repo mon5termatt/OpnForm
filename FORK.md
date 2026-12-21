@@ -87,7 +87,10 @@ Daily Action: **Sync Upstream Releases**.
 - Runs `scripts/resolve-fork-conflicts.sh` so recurring fork conflicts do not halt the sync
 - Auto-rebuilds `README.md` (fork letter on top, upstream README below)
 - Opens a GitHub issue only for **remaining** conflicts the script cannot resolve
+- Dispatches **Fix Upstream Sync Conflicts**, which retries the merge, asks a coding agent to resolve leftover files, checks fork invariants, runs tests, then pushes
 - Triggers **Publish GHCR Images** after a successful push
+
+**Fix Upstream Sync Conflicts** also runs 30 minutes after the daily sync, when a sync-conflict issue is opened, and on manual dispatch. It auto-fixes only upstream sync / leftover conflict issues. Other open issues stay for a human. The agent needs repository secret `XAI_API_KEY` (Grok Build CLI) or `CURSOR_API_KEY` (legacy Cursor CLI).
 
 ### Auto-resolved conflict strategies
 
@@ -101,7 +104,7 @@ Daily Action: **Sync Upstream Releases**.
 | `useFormIntegrations.js` | Take upstream, restore fork `can()` integration gating |
 | Env/docker docs | Prefer upstream, re-add short fork notes when needed |
 
-Anything else (for example novel MCP route/test refactors) still opens an issue for a human pass.
+Anything else (for example novel MCP route/test refactors) still opens an issue, then **Fix Upstream Sync Conflicts** tries an agent pass. If that pass cannot keep the fork invariants, the issue stays open.
 
 Manual:
 
@@ -112,6 +115,17 @@ gh workflow run "Sync Upstream Releases" --ref license-bypass -f tag=v2.8.8
 
 # local dry-run after a conflicted merge:
 ./scripts/resolve-fork-conflicts.sh v2.8.8
+./scripts/verify-fork-invariants.sh
+
+# retry a full tagged merge + auto-resolve:
+./scripts/merge-upstream-release.sh v2.9.0
+```
+
+Add the agent secret once:
+
+```bash
+gh secret set XAI_API_KEY --repo mon5termatt/OpnForm
+gh workflow run "Fix Upstream Sync Conflicts" --ref license-bypass
 ```
 
 ## Upstream “not planned” decisions this fork reverses

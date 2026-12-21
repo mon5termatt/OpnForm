@@ -1,0 +1,334 @@
+name: Fix Upstream Sync Conflicts
+
+# After daily upstream sync, merge the latest OpnForm release into
+# license-bypass. Known fork conflicts auto-resolve. Remaining conflicts
+# go to a coding agent, then invariant checks, then a push that rebuilds GHCR.
+
+on:
+  schedule:
+    # 30 minutes after Sync Upstream Releases.
+    - cron: "45 6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional upstream tag to sync (e.g. v2.9.0). Leave empty for latest release."
+        required: false
+        type: string
+  workflow_run:
+    workflows: ["Sync Upstream Releases"]
+    types: [completed]
+  issues:
+    types: [opened]
+
+concurrency:
+  group: fix-upstream-conflicts
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+jobs:
+  fix:
+    name: Merge upstream and resolve leftover conflicts
+    if: >
+      github.event_name != 'issues' ||
+      startsWith(github.event.issue.title, 'Upstream sync conflict:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout fork branch
+        uses: actions/checkout@v4
+        with:
+          ref: license-bypass
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch upstream tags
+        run: |
+          git remote add upstream https://github.com/OpnForm/OpnForm.git 2>/dev/null \
+            || git remote set-url upstream https://github.com/OpnForm/OpnForm.git
+          git fetch --tags --force upstream
+          git fetch origin license-bypass
+
+      - name: Inspect open issues and target release
+        id: inspect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "Open issues:"
+          gh issue list --repo "${{ github.repository }}" --state open --limit 50 || true
+
+          CONFLICT_ISSUES=$(gh issue list --repo "${{ github.repository }}" --state open \
+            --search "Upstream sync conflict in:title" --json number,title \
+            --jq '.[] | "\(.number)\t\(.title)"' || true)
+          echo "Conflict issues:"
+          printf '%s\n' "${CONFLICT_ISSUES:-none}"
+
+          OTHER_ISSUES=$(gh issue list --repo "${{ github.repository }}" --state open \
+            --json number,title --jq '.[] | select(.title | startswith("Upstream sync conflict:") | not) | "#\(.number) \(.title)"' || true)
+          if [ -n "${OTHER_ISSUES}" ]; then
+            echo "Leaving non-sync issues for a human:"
+            printf '%s\n' "$OTHER_ISSUES"
+          fi
+
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TARGET_TAG="$INPUT_TAG"
+          else
+            TARGET_TAG=$(gh api repos/OpnForm/OpnForm/releases/latest --jq .tag_name)
+          fi
+          if [ -z "$TARGET_TAG" ]; then
+            echo "Could not resolve an upstream release tag" >&2
+            exit 1
+          fi
+          if ! git rev-parse -q --verify "refs/tags/${TARGET_TAG}" >/dev/null; then
+            echo "Tag ${TARGET_TAG} not found after fetching upstream" >&2
+            exit 1
+          fi
+
+          CURRENT=$(git describe --tags --abbrev=0 2>/dev/null || echo "none")
+          echo "current_tag=${CURRENT}" >> "$GITHUB_OUTPUT"
+          echo "target_tag=${TARGET_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Current describe: ${CURRENT}"
+          echo "Target upstream release: ${TARGET_TAG}"
+
+          if git merge-base --is-ancestor "$TARGET_TAG" HEAD; then
+            echo "already_synced=true" >> "$GITHUB_OUTPUT"
+            echo "Branch already contains ${TARGET_TAG}."
+          else
+            echo "already_synced=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Close stale sync-conflict issues when already current
+        if: steps.inspect.outputs.already_synced == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.inspect.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          gh issue list --repo "${{ github.repository }}" --state open \
+            --search "Upstream sync conflict in:title" --json number,title \
+            --jq '.[] | "\(.number)\t\(.title)"' | while IFS=$'\t' read -r number title; do
+              [ -n "${number:-}" ] || continue
+              gh issue close "$number" --repo "${{ github.repository }}" \
+                --comment "Closed automatically: \`license-bypass\` already contains upstream \`${TARGET_TAG}\`."
+            done
+
+      - name: Merge upstream release
+        id: merge
+        if: steps.inspect.outputs.already_synced != 'true'
+        run: |
+          set -euo pipefail
+          chmod +x scripts/merge-upstream-release.sh scripts/resolve-fork-conflicts.sh scripts/verify-fork-invariants.sh
+          set +e
+          scripts/merge-upstream-release.sh "${{ steps.inspect.outputs.target_tag }}" merge
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "needs_agent=false" >> "$GITHUB_OUTPUT"
+            echo "merge_ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$status" -eq 2 ]; then
+            echo "needs_agent=true" >> "$GITHUB_OUTPUT"
+            echo "merge_ok=false" >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U > /tmp/remaining-conflicts.txt || true
+            echo "conflicts<<EOF" >> "$GITHUB_OUTPUT"
+            cat /tmp/remaining-conflicts.txt >> "$GITHUB_OUTPUT"
+            echo "EOF" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge --abort || true
+          exit "$status"
+
+      - name: Require an agent API key for leftover conflicts
+        if: steps.merge.outputs.needs_agent == 'true'
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.inspect.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${XAI_API_KEY}" ] || [ -n "${CURSOR_API_KEY}" ]; then
+            echo "Agent credentials present."
+            exit 0
+          fi
+          BODY="Automatic conflict repair for \`${TARGET_TAG}\` could not start because neither \`XAI_API_KEY\` nor \`CURSOR_API_KEY\` is set on this repository.
+
+          Add one of those Actions secrets, then re-run **Fix Upstream Sync Conflicts**.
+
+          Remaining files:
+          \`\`\`
+          ${{ steps.merge.outputs.conflicts }}
+          \`\`\`"
+          gh issue list --repo "${{ github.repository }}" --state open \
+            --search "Upstream sync conflict: ${TARGET_TAG} in:title" --json number --jq '.[].number' \
+            | while read -r number; do
+                [ -n "${number:-}" ] || continue
+                gh issue comment "$number" --repo "${{ github.repository }}" --body "$BODY"
+              done
+          echo "Missing XAI_API_KEY / CURSOR_API_KEY" >&2
+          exit 1
+
+      - name: Install coding agent CLI
+        if: steps.merge.outputs.needs_agent == 'true'
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${XAI_API_KEY}" ]; then
+            curl -fsSL https://x.ai/cli/unified/install.sh | bash
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            echo "AGENT_KIND=grok" >> "$GITHUB_ENV"
+          else
+            curl https://cursor.com/install -fsS | bash
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            echo "$HOME/.cursor/bin" >> "$GITHUB_PATH"
+            echo "AGENT_KIND=cursor" >> "$GITHUB_ENV"
+          fi
+
+      - name: Resolve leftover conflicts with coding agent
+        if: steps.merge.outputs.needs_agent == 'true'
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          TARGET_TAG: ${{ steps.inspect.outputs.target_tag }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$HOME/.cursor/bin:$PATH"
+          PROMPT="$(cat .github/fork-sync-agent-prompt.md)
+
+          Target upstream release: ${TARGET_TAG}
+          Remaining conflicted files:
+          ${CONFLICTS}
+
+          Resolve every remaining conflict in this working tree now."
+          if [ "${AGENT_KIND}" = "grok" ]; then
+            grok --no-auto-update --always-approve --disable-web-search --max-turns 40 \
+              --output-format json -p "$PROMPT" | tee /tmp/agent-result.json
+          else
+            agent -p --force --trust --output-format json "$PROMPT" | tee /tmp/agent-result.json
+          fi
+
+      - name: Re-assert fork files and verify invariants
+        if: steps.inspect.outputs.already_synced != 'true'
+        run: |
+          set -euo pipefail
+          chmod +x scripts/resolve-fork-conflicts.sh scripts/verify-fork-invariants.sh
+          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            scripts/resolve-fork-conflicts.sh "${{ steps.inspect.outputs.target_tag }}"
+          fi
+          if git diff --name-only --diff-filter=U | grep -q .; then
+            echo "Conflicts remain after the agent pass:"
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+          git add -A
+          scripts/verify-fork-invariants.sh
+
+      - name: Set up PHP
+        if: steps.inspect.outputs.already_synced != 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: dom, curl, mbstring, pdo, sqlite, pdo_sqlite, bcmath, gd, zip, pcntl, intl
+          tools: composer:v2
+          coverage: none
+
+      - name: Run API tests
+        if: steps.inspect.outputs.already_synced != 'true'
+        working-directory: ./api
+        run: |
+          cp .env.example .env
+          composer install --prefer-dist --no-interaction --no-progress --no-scripts --optimize-autoloader
+          php artisan test
+
+      - name: Set up Node.js
+        if: steps.inspect.outputs.already_synced != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Run client tests
+        if: steps.inspect.outputs.already_synced != 'true'
+        working-directory: ./client
+        run: |
+          npm ci --no-audit --no-progress
+          npm run lint
+          npm run test -- --run
+
+      - name: Commit merge
+        if: steps.inspect.outputs.already_synced != 'true'
+        run: |
+          set -euo pipefail
+          git add -A
+          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            git commit --no-edit
+          elif ! git diff --quiet --cached; then
+            git commit -m "Refresh fork markers after upstream ${{ steps.inspect.outputs.target_tag }}."
+          fi
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo "Working tree is still dirty after commit" >&2
+            git status
+            exit 1
+          fi
+
+      - name: Push license-bypass
+        if: steps.inspect.outputs.already_synced != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" HEAD:license-bypass
+
+      - name: Trigger GHCR image rebuild
+        if: steps.inspect.outputs.already_synced != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run publish-ghcr.yml \
+            --repo "${{ github.repository }}" \
+            --ref license-bypass
+
+      - name: Close resolved sync-conflict issues
+        if: steps.inspect.outputs.already_synced != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.inspect.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          gh issue list --repo "${{ github.repository }}" --state open \
+            --search "Upstream sync conflict in:title" --json number,title \
+            --jq '.[] | "\(.number)\t\(.title)"' | while IFS=$'\t' read -r number title; do
+              [ -n "${number:-}" ] || continue
+              gh issue close "$number" --repo "${{ github.repository }}" \
+                --comment "Closed automatically after merging upstream \`${TARGET_TAG}\` into \`license-bypass\` and rebuilding GHCR images."
+            done
+
+      - name: Comment on unresolved conflicts
+        if: failure() && steps.inspect.outputs.already_synced != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.inspect.outputs.target_tag }}
+        run: |
+          set +e
+          REMAINING=$(git diff --name-only --diff-filter=U | paste -sd, -)
+          gh issue list --repo "${{ github.repository }}" --state open \
+            --search "Upstream sync conflict: ${TARGET_TAG} in:title" --json number --jq '.[].number' \
+            | while read -r number; do
+                [ -n "${number:-}" ] || continue
+                gh issue comment "$number" --repo "${{ github.repository }}" --body "Automatic repair of \`${TARGET_TAG}\` failed. Remaining conflicts: \`${REMAINING:-see workflow logs}\`. Workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              done
