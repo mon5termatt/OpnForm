@@ -241,8 +241,8 @@ jobs:
         if: steps.inspect.outputs.already_synced != 'true'
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.3"
-          extensions: dom, curl, mbstring, pdo, sqlite, pdo_sqlite, bcmath, gd, zip, pcntl, intl
+          php-version: "8.3.37"
+          extensions: dom, curl, mbstring, pdo, sqlite, pdo_sqlite, pdo_pgsql, pdo_mysql, bcmath, gd, zip, pcntl, intl
           tools: composer:v2
           coverage: none
 
@@ -251,8 +251,13 @@ jobs:
         working-directory: ./api
         run: |
           cp .env.example .env
-          composer install --prefer-dist --no-interaction --no-progress --no-scripts --optimize-autoloader
-          php artisan test
+          composer install --prefer-dist --no-interaction --no-progress --optimize-autoloader
+          chmod -R 777 storage bootstrap/cache
+          ./vendor/bin/pest -p
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ":memory:"
 
       - name: Set up Node.js
         if: steps.inspect.outputs.already_synced != 'true'
@@ -330,5 +335,5 @@ jobs:
             --search "Upstream sync conflict: ${TARGET_TAG} in:title" --json number --jq '.[].number' \
             | while read -r number; do
                 [ -n "${number:-}" ] || continue
-                gh issue comment "$number" --repo "${{ github.repository }}" --body "Automatic repair of \`${TARGET_TAG}\` failed. Remaining conflicts: \`${REMAINING:-see workflow logs}\`. Workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+                gh issue comment "$number" --repo "${{ github.repository }}" --body "Automatic repair of \`${TARGET_TAG}\` failed. Remaining conflicts: \`${REMAINING:-none}\`. Workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
               done
