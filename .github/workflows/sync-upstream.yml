@@ -194,11 +194,42 @@ jobs:
             echo "Could not open a GitHub issue (Issues may be disabled on this fork)."
             echo "Manual merge required: ${CURRENT_TAG} -> ${TARGET_TAG}"
             echo "Conflicted files: ${CONFLICTS:-unknown}"
+            exit 0
           fi
-          # Hand leftover conflicts to the fixer workflow. Pin --repo: after adding
-          # the upstream remote, gh can target OpnForm/OpnForm.
-          gh workflow run fix-upstream-conflicts.yml \
-            --repo "${{ github.repository }}" \
-            --ref license-bypass \
-            -f tag="${TARGET_TAG}" \
-            || echo "Could not dispatch Fix Upstream Sync Conflicts."
+
+      - name: Ping webhook on merge conflict
+        if: steps.merge.outputs.merge_failed == 'true'
+        env:
+          WEBHOOK: ${{ secrets.WEBHOOK }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          TARGET_TAG: ${{ steps.target.outputs.target_tag }}
+          CURRENT_TAG: ${{ steps.target.outputs.current_tag }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          WEBHOOK="${WEBHOOK:-${DISCORD_WEBHOOK:-}}"
+          if [ -z "$WEBHOOK" ]; then
+            echo "No WEBHOOK or DISCORD_WEBHOOK secret; skipping ping."
+            exit 0
+          fi
+          PAYLOAD=$(jq -n \
+            --arg tag "$TARGET_TAG" \
+            --arg current "$CURRENT_TAG" \
+            --arg conflicts "${CONFLICTS:-unknown}" \
+            --arg run "$RUN_URL" \
+            --arg repo "${{ github.repository }}" \
+            '{
+              event: "upstream_sync_conflict",
+              repository: $repo,
+              current_tag: $current,
+              target_tag: $tag,
+              conflicts: $conflicts,
+              run_url: $run,
+              text: ("OpnForm fork merge failed: " + $current + " -> " + $tag + " (" + $conflicts + ") " + $run),
+              content: ("OpnForm fork merge failed: `" + $current + "` -> `" + $tag + "`\nConflicts: `" + $conflicts + "`\n" + $run)
+            }')
+          curl -fsS -X POST "$WEBHOOK" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD"
+          echo "Pinged merge-failure webhook."

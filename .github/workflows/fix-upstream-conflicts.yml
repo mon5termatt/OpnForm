@@ -1,24 +1,20 @@
 name: Fix Upstream Sync Conflicts
 
+# Paused: leftover upstream conflicts are no longer auto-repaired.
+# Sync Upstream Releases opens an issue and pings WEBHOOK.
+# Keep this workflow for a later manual retry.
+#
 # After daily upstream sync, merge the latest OpnForm release into
 # license-bypass. Known fork conflicts auto-resolve. Remaining conflicts
 # go to a coding agent, then invariant checks, then a push that rebuilds GHCR.
 
 on:
-  schedule:
-    # 30 minutes after Sync Upstream Releases.
-    - cron: "45 6 * * *"
   workflow_dispatch:
     inputs:
       tag:
         description: "Optional upstream tag to sync (e.g. v2.9.0). Leave empty for latest release."
         required: false
         type: string
-  workflow_run:
-    workflows: ["Sync Upstream Releases"]
-    types: [completed]
-  issues:
-    types: [opened]
 
 concurrency:
   group: fix-upstream-conflicts
@@ -127,20 +123,26 @@ jobs:
         if: steps.inspect.outputs.already_synced != 'true'
         run: |
           set -euo pipefail
+          echo "::notice::Merging upstream ${{ steps.inspect.outputs.target_tag }}"
           chmod +x scripts/merge-upstream-release.sh scripts/resolve-fork-conflicts.sh scripts/verify-fork-invariants.sh
           set +e
           scripts/merge-upstream-release.sh "${{ steps.inspect.outputs.target_tag }}" merge
           status=$?
           set -e
+          echo "Merge script exit: ${status}"
+          git status --short || true
           if [ "$status" -eq 0 ]; then
             echo "needs_agent=false" >> "$GITHUB_OUTPUT"
             echo "merge_ok=true" >> "$GITHUB_OUTPUT"
+            echo "Merge completed without leftover conflicts."
             exit 0
           fi
           if [ "$status" -eq 2 ]; then
             echo "needs_agent=true" >> "$GITHUB_OUTPUT"
             echo "merge_ok=false" >> "$GITHUB_OUTPUT"
             git diff --name-only --diff-filter=U > /tmp/remaining-conflicts.txt || true
+            echo "Leftover conflicted files:"
+            cat /tmp/remaining-conflicts.txt
             echo "conflicts<<EOF" >> "$GITHUB_OUTPUT"
             cat /tmp/remaining-conflicts.txt >> "$GITHUB_OUTPUT"
             echo "EOF" >> "$GITHUB_OUTPUT"
@@ -187,13 +189,19 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${XAI_API_KEY}" ]; then
+            echo "::notice::Installing Grok Build CLI"
             curl -fsSL https://x.ai/cli/unified/install.sh | bash
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.local/bin:$PATH"
+            grok --version || grok version || true
             echo "AGENT_KIND=grok" >> "$GITHUB_ENV"
           else
+            echo "::notice::Installing Grok Build legacy agent CLI"
             curl https://cursor.com/install -fsS | bash
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
             echo "$HOME/.cursor/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.local/bin:$HOME/.cursor/bin:$PATH"
+            agent --version || cursor-agent --version || true
             echo "AGENT_KIND=cursor" >> "$GITHUB_ENV"
           fi
 
@@ -207,6 +215,13 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$HOME/.cursor/bin:$PATH"
+          echo "::notice::Resolving leftover conflicts with ${AGENT_KIND} agent"
+          echo "Target upstream release: ${TARGET_TAG}"
+          echo "Conflicted files:"
+          printf '%s\n' "${CONFLICTS}"
+          echo "Unmerged paths:"
+          git diff --name-only --diff-filter=U || true
+          git status --short || true
           PROMPT="$(cat .github/fork-sync-agent-prompt.md)
 
           Target upstream release: ${TARGET_TAG}
@@ -214,17 +229,45 @@ jobs:
           ${CONFLICTS}
 
           Resolve every remaining conflict in this working tree now."
+          heartbeat() {
+            while sleep 20; do
+              echo "[$(date -u +%H:%M:%S)] agent still running"
+              echo "  unmerged: $(git diff --name-only --diff-filter=U | paste -sd, - || true)"
+              git status --short | head -n 40 || true
+            done
+          }
+          heartbeat &
+          HEARTBEAT_PID=$!
+          trap 'kill "$HEARTBEAT_PID" >/dev/null 2>&1 || true' EXIT
+          set +e
           if [ "${AGENT_KIND}" = "grok" ]; then
-            grok --no-auto-update --always-approve --disable-web-search --max-turns 40 \
-              --output-format json -p "$PROMPT" | tee /tmp/agent-result.json
+            stdbuf -oL -eL grok --no-auto-update --always-approve --disable-web-search --max-turns 40 \
+              --output-format streaming-json -p "$PROMPT" | tee /tmp/agent-result.json
+            agent_status=${PIPESTATUS[0]}
           else
-            agent -p --force --trust --output-format json "$PROMPT" | tee /tmp/agent-result.json
+            if agent --help 2>/dev/null | grep -q -- '--stream-partial-output'; then
+              stdbuf -oL -eL agent -p --force --trust --output-format stream-json --stream-partial-output "$PROMPT" \
+                | tee /tmp/agent-result.json
+            else
+              stdbuf -oL -eL agent -p --force --trust --output-format text "$PROMPT" \
+                | tee /tmp/agent-result.txt
+            fi
+            agent_status=${PIPESTATUS[0]}
           fi
+          set -e
+          kill "$HEARTBEAT_PID" >/dev/null 2>&1 || true
+          echo "Agent exit: ${agent_status}"
+          echo "Unmerged paths after agent:"
+          git diff --name-only --diff-filter=U || true
+          git status --short || true
+          git diff --stat || true
+          exit "$agent_status"
 
       - name: Re-assert fork files and verify invariants
         if: steps.inspect.outputs.already_synced != 'true'
         run: |
           set -euo pipefail
+          echo "::notice::Re-asserting fork files and checking invariants"
           chmod +x scripts/resolve-fork-conflicts.sh scripts/verify-fork-invariants.sh
           if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
             scripts/resolve-fork-conflicts.sh "${{ steps.inspect.outputs.target_tag }}"
@@ -250,6 +293,7 @@ jobs:
         if: steps.inspect.outputs.already_synced != 'true'
         working-directory: ./api
         run: |
+          echo "::notice::Running API tests"
           cp .env.example .env
           composer install --prefer-dist --no-interaction --no-progress --optimize-autoloader
           chmod -R 777 storage bootstrap/cache
@@ -271,6 +315,7 @@ jobs:
         if: steps.inspect.outputs.already_synced != 'true'
         working-directory: ./client
         run: |
+          echo "::notice::Running client lint and tests"
           npm ci --no-audit --no-progress
           npm run lint
           npm run test -- --run
@@ -279,6 +324,8 @@ jobs:
         if: steps.inspect.outputs.already_synced != 'true'
         run: |
           set -euo pipefail
+          echo "::notice::Committing merge result"
+          git status --short || true
           git add -A
           if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
             git commit --no-edit
@@ -297,6 +344,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          echo "::notice::Pushing license-bypass"
+          git log -1 --oneline
           git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" HEAD:license-bypass
 
       - name: Trigger GHCR image rebuild
