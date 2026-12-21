@@ -3,11 +3,13 @@
 use App\Integrations\Data\SpreadsheetData;
 use App\Integrations\Google\Google;
 use App\Integrations\Google\Sheets\SpreadsheetManager;
+use App\Integrations\Google\Sheets\SpreadsheetSyncException;
 use App\Jobs\Form\StoreFormSubmissionJob;
 use App\Models\Forms\FormSubmission;
 use App\Models\Integration\FormIntegration;
 use App\Models\OAuthProvider;
 use Google\Client as GoogleClient;
+use Google\Service\Sheets\Spreadsheet;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -21,7 +23,7 @@ use function PHPUnit\Framework\assertEquals;
 use function PHPUnit\Framework\assertSame;
 use function PHPUnit\Framework\assertTrue;
 
-test('build columns', function () {
+test('build columns', function (): void {
     /** @var \App\Models\User $user */
     $user = $this->createUser();
 
@@ -62,7 +64,7 @@ test('build columns', function () {
     }
 });
 
-test('update columns', function () {
+test('update columns', function (): void {
     /** @var \App\Models\User $user */
     $user = $this->createUser();
 
@@ -99,7 +101,6 @@ test('update columns', function () {
             )
         ]);
 
-
     $google = new Google($integration);
     $manager = new SpreadsheetManager($google, $integration);
 
@@ -121,7 +122,7 @@ test('update columns', function () {
     assertEquals('Email', $columns[2]['name']);
 });
 
-test('build row', function () {
+test('build row', function (): void {
     /** @var \App\Models\User $user */
     $user = $this->createUser();
 
@@ -160,7 +161,6 @@ test('build row', function () {
             )
         ]);
 
-
     $google = new Google($integration);
     $manager = new SpreadsheetManager($google, $integration);
 
@@ -174,7 +174,7 @@ test('build row', function () {
     assertSame(['First value', '', 'Third value'], $row);
 });
 
-test('build row uses the workspace policy for file links', function () {
+test('build row uses the workspace policy for file links', function (): void {
     /** @var \App\Models\User $user */
     $user = $this->createUser();
 
@@ -313,11 +313,11 @@ function submittedSheetFixture($test, $user): array
 function bindSubmissionSheetsClient(FormIntegration $integration, array $responses, array &$requests): void
 {
     $google = mockSheetsClient($responses, $requests);
-    $google->shouldReceive('sheets')->andReturnUsing(fn () => new SpreadsheetManager($google, $integration->fresh()));
-    app()->bind(Google::class, fn () => $google);
+    $google->shouldReceive('sheets')->andReturnUsing(fn (): SpreadsheetManager => new SpreadsheetManager($google, $integration->fresh()));
+    app()->bind(Google::class, fn (): Google => $google);
 }
 
-test('sends one row per stored submission and updates a renamed header', function () {
+test('sends one row per stored submission and updates a renamed header', function (): void {
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
     $integration->updateQuietly(['data' => new SpreadsheetData('', 'sp_test', [
         ['id' => null, 'kind' => 'submission_id', 'name' => 'Submission ID'],
@@ -347,7 +347,7 @@ test('sends one row per stored submission and updates a renamed header', functio
             ->and($submission->data)->toMatchArray($answers);
 
         $offset = $index * 3;
-        $paths = array_map(fn ($entry) => urldecode($entry['request']->getUri()->getPath()), array_slice($requests, $offset, 3));
+        $paths = array_map(fn ($entry): string => urldecode($entry['request']->getUri()->getPath()), array_slice($requests, $offset, 3));
         expect($paths)->toBe([
             '/v4/spreadsheets/sp_test:getByDataFilter',
             '/v4/spreadsheets/sp_test/values:batchUpdate',
@@ -389,7 +389,7 @@ test('sends one row per stored submission and updates a renamed header', functio
 test('correlates a Sheets rejection with the failed request and stored submission without copying the response', function (
     string $operation,
     int $successfulRequests
-) {
+): void {
     Mail::fake();
     Log::spy();
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
@@ -422,7 +422,7 @@ test('correlates a Sheets rejection with the failed request and stored submissio
         ->and($event->getRawOriginal('data'))->not->toContain('synthetic-credential', 'example-answer');
 
     Log::shouldHaveReceived('error')->once()->withArgs(
-        fn (string $message, array $context) =>
+        fn (string $message, array $context): bool =>
         $message === 'Integration failed'
         && ($context['operation'] ?? null) === $operation
         && ($context['submission_id'] ?? null) === $submission->id
@@ -436,7 +436,7 @@ test('correlates a Sheets rejection with the failed request and stored submissio
     'append' => ['spreadsheets.values.append', 2],
 ]);
 
-test('records a rejected optional Sheets metadata read without interrupting delivery to a legacy sheet', function () {
+test('records a rejected optional Sheets metadata read without interrupting delivery to a legacy sheet', function (): void {
     Mail::fake();
     Log::spy();
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
@@ -457,7 +457,7 @@ test('records a rejected optional Sheets metadata read without interrupting deli
         ->and($requests)->toHaveCount(3)
         ->and(sheetPayload($requests, 2)['values'])->toBe([['example-answer']]);
     Log::shouldHaveReceived('warning')->once()->withArgs(
-        fn (string $message, array $context) =>
+        fn (string $message, array $context): bool =>
         $message === 'Could not safely add a Sheets submission timestamp column'
         && ($context['operation'] ?? null) === 'spreadsheets.get'
         && ($context['submission_id'] ?? null) === $submissionId
@@ -466,7 +466,7 @@ test('records a rejected optional Sheets metadata read without interrupting deli
     );
 });
 
-test('creates a date column immediately after the submission ID for a new sheet', function () {
+test('creates a date column immediately after the submission ID for a new sheet', function (): void {
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
     $integration->updateQuietly(['data' => []]);
     $requests = [];
@@ -481,7 +481,7 @@ test('creates a date column immediately after the submission ID for a new sheet'
     $manager->submit(['submission_id' => 12, 'name' => '=example'], '2026-12-09T08:30:00Z');
 
     assertSame(0, sheetPayload($requests, 0)['sheets'][0]['properties']['sheetId']);
-    assertSame([null, null, 'name'], array_map(fn ($column) => $column->id, $integration->fresh()->data->columns));
+    assertSame([null, null, 'name'], array_map(fn ($column): ?string => $column->id, $integration->fresh()->data->columns));
     assertSame(1, sheetPayload($requests, 1)['requests'][1]['repeatCell']['range']['startColumnIndex']);
     assertSame('DATE_TIME', sheetPayload($requests, 1)['requests'][1]['repeatCell']['cell']['userEnteredFormat']['numberFormat']['type']);
     assertSame([['Submission ID', 'Submitted at (UTC)', 'Name']], sheetPayload($requests, 2)['data'][0]['values']);
@@ -490,7 +490,7 @@ test('creates a date column immediately after the submission ID for a new sheet'
     expect($requests[5]['request']->getUri()->getQuery())->toContain('valueInputOption=RAW');
 });
 
-test('appends a native date at the end of an existing integration without shifting its answers', function () {
+test('appends a native date at the end of an existing integration without shifting its answers', function (): void {
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
     $requests = [];
     $responses = [
@@ -525,7 +525,7 @@ test('appends a native date at the end of an existing integration without shifti
     assertSame([['Second', 46365.5, 'person@example.test']], sheetPayload($requests, 7)['values']);
 });
 
-test('extends a legacy worksheet by one column if existing answers fill its grid', function () {
+test('extends a legacy worksheet by one column if existing answers fill its grid', function (): void {
     [, $integration] = submittedSheetFixture($this, $this->createUser());
     $requests = [];
     $manager = new SpreadsheetManager(mockSheetsClient([
@@ -540,7 +540,7 @@ test('extends a legacy worksheet by one column if existing answers fill its grid
     assertSame([['New', 46365.35416666667]], sheetPayload($requests, 3)['values']);
 });
 
-test('preserves the original write path if adding a legacy date column is unsafe', function (string $reason) {
+test('preserves the original write path if adding a legacy date column is unsafe', function (string $reason): void {
     [, $integration] = submittedSheetFixture($this, $this->createUser());
     $requests = [];
     $responses = match ($reason) {
@@ -575,7 +575,7 @@ test('preserves the original write path if adding a legacy date column is unsafe
     }
 })->with(['custom column to the right', 'formula result from the response columns', 'hidden tab ahead of the visible tab', 'formula below a blank header', 'protected cells below the header', 'Google read quota exceeded', 'Google refuses setup', 'time budget exhausted']);
 
-test('does not re-create a workbook if the first date format attempt fails', function () {
+test('does not re-create a workbook if the first date format attempt fails', function (): void {
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
     $integration->updateQuietly(['data' => []]);
     $requests = [];
@@ -588,7 +588,7 @@ test('does not re-create a workbook if the first date format attempt fails', fun
         timestampWorksheet($integration, sheetId: 0, title: 'Sheet1', markerColumn: null), sheetResponse(), sheetResponse(),
     ], $requests);
 
-    expect(fn () => (new SpreadsheetManager($google, $integration))->create($form))->toThrow(\Google\Service\Exception::class);
+    expect(fn (): Spreadsheet => (new SpreadsheetManager($google, $integration))->create($form))->toThrow(SpreadsheetSyncException::class);
     assertSame('new_sheet', $integration->fresh()->data->spreadsheet_id);
     (new SpreadsheetManager($google, $integration->fresh()))->create($form);
 
@@ -597,12 +597,12 @@ test('does not re-create a workbook if the first date format attempt fails', fun
     assertSame([['Submission ID', 'Submitted at (UTC)', 'Name']], sheetPayload($requests, 5)['data'][0]['values']);
 });
 
-test('does not configure a timestamp if a field claimed the slot after the remote check', function () {
+test('does not configure a timestamp if a field claimed the slot after the remote check', function (): void {
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
     $requests = [];
     $google = mockSheetsClient([
         existingSheetMetadata(),
-        function () use ($form, $integration) {
+        function () use ($form, $integration): Response {
             $form->update(['properties' => [
                 ['id' => 'name', 'name' => 'Name', 'type' => 'text'],
                 ['id' => 'email', 'name' => 'Email', 'type' => 'email'],
@@ -627,7 +627,7 @@ test('does not configure a timestamp if a field claimed the slot after the remot
     assertSame([['New', 'example@test.local']], sheetPayload($requests, 3)['values']);
 });
 
-test('keeps new fields clear of an unconfirmed timestamp slot and recovers it from the sheet marker', function () {
+test('keeps new fields clear of an unconfirmed timestamp slot and recovers it from the sheet marker', function (): void {
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
     $requests = [];
     $google = mockSheetsClient([
@@ -656,7 +656,7 @@ test('keeps new fields clear of an unconfirmed timestamp slot and recovers it fr
     assertSame([['Third', 46365.35416666667, 'example@test.local']], sheetPayload($requests, 11)['values']);
 });
 
-test('finds the original worksheet by ID when its old title is reused', function () {
+test('finds the original worksheet by ID when its old title is reused', function (): void {
     [, $integration] = submittedSheetFixture($this, $this->createUser());
     $integration->updateQuietly(['data' => new SpreadsheetData('https://google.com', 'sp_test', [
         ['id' => 'name', 'name' => 'Name'],
@@ -676,7 +676,52 @@ test('finds the original worksheet by ID when its old title is reused', function
     expect(urldecode($requests[2]['request']->getUri()->getPath()))->toContain("'New title'!A1:B1");
 });
 
-test('fails before writing if a user moves or removes the timestamp column', function (?int $markerColumn, string $message) {
+test('checks the timestamp marker in column I before appending', function (int $sheetId, ?array $range, bool $valid): void {
+    [, $integration] = submittedSheetFixture($this, $this->createUser());
+    $columns = [['id' => 'name', 'name' => 'Name']];
+    foreach (range(1, 7) as $i) {
+        $columns[] = ['id' => "field-{$i}", 'name' => "Field {$i}"];
+    }
+    $columns[] = ['id' => null, 'kind' => 'submitted_at', 'name' => 'Submitted at (UTC)', 'sheet_id' => $sheetId];
+    $integration->updateQuietly(['data' => new SpreadsheetData('', 'sp_test', $columns)]);
+
+    $marker = [
+        'metadataKey' => 'opnform_submission_timestamp',
+        'metadataValue' => $integration->id . ':8',
+        'location' => $range === null ? ['sheetId' => $sheetId] : ['dimensionRange' => $range],
+    ];
+    $sheet = [
+        'properties' => ['sheetId' => $sheetId, 'title' => 'Responses'],
+        'data' => [['columnMetadata' => [['developerMetadata' => [$marker]]]]],
+    ];
+    $requests = [];
+    $manager = new SpreadsheetManager(mockSheetsClient([
+        sheetResponse(['sheets' => [$sheet]]), sheetResponse(), sheetResponse(),
+    ], $requests), $integration);
+
+    $submit = fn (): SpreadsheetManager => $manager->submit(['name' => 'New'], '2026-12-09T08:30:00Z');
+    if (!$valid) {
+        expect($submit)->toThrow(SpreadsheetSyncException::class, 'The Google Sheets submission date column has been moved.');
+        assertCount(1, $requests);
+        return;
+    }
+
+    $submit();
+    assertCount(3, $requests);
+    assertSame($sheetId, sheetPayload($requests, 0)['dataFilters'][0]['gridRange']['sheetId']);
+    expect(urldecode($requests[2]['request']->getUri()->getPath()))->toEndWith("'Responses'!A1:I1:append");
+    assertSame([['New', '', '', '', '', '', '', '', 46365.35416666667]], sheetPayload($requests, 2)['values']);
+})->with([
+    'omitted zero' => [0, ['dimension' => 'COLUMNS', 'startIndex' => 8, 'endIndex' => 9], true],
+    'explicit zero' => [0, ['sheetId' => 0, 'dimension' => 'COLUMNS', 'startIndex' => 8, 'endIndex' => 9], true],
+    'different tab' => [0, ['sheetId' => 5, 'dimension' => 'COLUMNS', 'startIndex' => 8, 'endIndex' => 9], false],
+    'missing nonzero ID' => [5, ['dimension' => 'COLUMNS', 'startIndex' => 8, 'endIndex' => 9], false],
+    'moved to J' => [0, ['sheetId' => 0, 'dimension' => 'COLUMNS', 'startIndex' => 9, 'endIndex' => 10], false],
+    'sheet metadata' => [0, null, false],
+    'row metadata' => [0, ['sheetId' => 0, 'dimension' => 'ROWS', 'startIndex' => 8, 'endIndex' => 9], false],
+]);
+
+test('fails before writing if a user moves or removes the timestamp column', function (?int $markerColumn, string $message): void {
     [, $integration] = submittedSheetFixture($this, $this->createUser());
     $integration->updateQuietly(['data' => new SpreadsheetData('https://google.com', 'sp_test', [
         ['id' => 'name', 'name' => 'Name'],
@@ -687,14 +732,14 @@ test('fails before writing if a user moves or removes the timestamp column', fun
         timestampWorksheet($integration, markerColumn: $markerColumn),
     ], $requests), $integration);
 
-    expect(fn () => $manager->submit(['name' => 'New'], '2026-12-09T08:30:00Z'))->toThrow(RuntimeException::class, $message);
+    expect(fn (): SpreadsheetManager => $manager->submit(['name' => 'New'], '2026-12-09T08:30:00Z'))->toThrow(RuntimeException::class, $message);
     assertCount(1, $requests);
 })->with([
     'moved' => [2, 'The Google Sheets submission date column has been moved.'],
     'removed' => [null, 'The Google Sheets submission date column could not be found.'],
 ]);
 
-test('recovers new worksheet setup on submission when the original Google response was lost', function () {
+test('recovers new worksheet setup on submission when the original Google response was lost', function (): void {
     [$form, $integration] = submittedSheetFixture($this, $this->createUser());
     $integration->updateQuietly(['data' => []]);
     $requests = [];
@@ -706,7 +751,7 @@ test('recovers new worksheet setup on submission when the original Google respon
         sheetResponse(), sheetResponse(),
     ], $requests);
 
-    expect(fn () => (new SpreadsheetManager($google, $integration))->create($form))->toThrow(\Google\Service\Exception::class);
+    expect(fn (): Spreadsheet => (new SpreadsheetManager($google, $integration))->create($form))->toThrow(SpreadsheetSyncException::class);
     (new SpreadsheetManager($google, $integration->fresh()))->submit(
         ['submission_id' => 12, 'name' => 'New'],
         '2026-12-09T08:30:00Z',
@@ -717,7 +762,7 @@ test('recovers new worksheet setup on submission when the original Google respon
     assertSame([['12', 46365.35416666667, 'New']], sheetPayload($requests, 5)['values']);
 });
 
-test('uses the original completion time when a partial response is later edited', function (bool $legacy) {
+test('uses the original completion time when a partial response is later edited', function (bool $legacy): void {
     [$form, $integration] = submittedSheetFixture($this, $this->actingAsProUser());
     $requests = [];
     $responses = $legacy ? [sheetResponse(), sheetResponse()] : [
@@ -725,8 +770,8 @@ test('uses the original completion time when a partial response is later edited'
         timestampWorksheet($integration), sheetResponse(), sheetResponse(),
     ];
     $google = mockSheetsClient($responses, $requests);
-    $google->shouldReceive('sheets')->times($legacy ? 1 : 2)->andReturnUsing(fn () => new SpreadsheetManager($google, $integration));
-    app()->bind(Google::class, fn () => $google);
+    $google->shouldReceive('sheets')->times($legacy ? 1 : 2)->andReturnUsing(fn (): SpreadsheetManager => new SpreadsheetManager($google, $integration));
+    app()->bind(Google::class, fn (): Google => $google);
 
     $this->travelTo(now()->parse('2026-12-09T08:30:00Z'));
     $partial = new StoreFormSubmissionJob($form, ['is_partial' => true, 'name' => 'Draft']);

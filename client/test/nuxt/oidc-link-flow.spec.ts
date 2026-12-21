@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { ref } from 'vue'
 import OidcCallbackPage from '~/pages/auth/[slug]/callback.vue'
 import LoginForm from '~/components/pages/auth/components/LoginForm.vue'
+
+const pendingTwoFactorToken = ref<string | null>(null)
+const welcome = vi.hoisted(() => vi.fn())
+mockNuxtImport('useAlert', () => () => ({ success: welcome, error: vi.fn() }))
 
 const {
     startLinkSpy,
@@ -42,8 +47,9 @@ vi.mock('~/plugins/pinia-history.js', () => ({
 
 vi.mock('~/composables/useAuthFlow', () => ({
     useAuthFlow: () => ({
+        handleAuthSuccess: vi.fn(),
         showTwoFactorModal: ref(false),
-        pendingAuthToken: ref(null),
+        pendingAuthToken: pendingTwoFactorToken,
         handleTwoFactorVerified: vi.fn(() => Promise.resolve()),
         handleTwoFactorCancel: vi.fn(),
         handleTwoFactorError: vi.fn(() => null),
@@ -125,14 +131,10 @@ describe('OIDC link flow', () => {
         vi.stubGlobal('useRoute', () => route)
         vi.stubGlobal('useAuthFlow', () => ({
             showTwoFactorModal: ref(false),
-            pendingAuthToken: ref(null),
+            pendingAuthToken: pendingTwoFactorToken,
             handleTwoFactorVerified: vi.fn(() => Promise.resolve()),
             handleTwoFactorCancel: vi.fn(),
             handleTwoFactorError: vi.fn(() => null),
-        }))
-        vi.stubGlobal('useAlert', () => ({
-            success: vi.fn(),
-            error: vi.fn(),
         }))
         vi.stubGlobal('useAuthStore', () => ({
             token: null,
@@ -163,6 +165,7 @@ describe('OIDC link flow', () => {
     }
 
     beforeEach(() => {
+        pendingTwoFactorToken.value = null
         vi.clearAllMocks()
         Object.keys(featureFlagValues).forEach((key) => delete featureFlagValues[key])
         linkTokenValue.value = null
@@ -172,6 +175,22 @@ describe('OIDC link flow', () => {
     afterEach(() => {
         sessionStorage.clear()
         vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+        useState('featureFlags').value = {}
+    })
+
+    it.each([[true, 'Acme'], [false, 'OpnForm']])('welcomes new OIDC users with the right brand when self-hosted is %s', async (selfHosted, name) => {
+        setupGlobals()
+        vi.spyOn(useNuxtApp().$router, 'push').mockResolvedValue(undefined)
+        useState('featureFlags').value = { self_hosted: selfHosted, branding: { name: 'Acme' } }
+        const { oidcApi } = await import('~/api')
+        vi.mocked(oidcApi.callback).mockResolvedValueOnce({ token: 'example', user: { id: 1 }, new_user: true })
+        const wrapper = mount(OidcCallbackPage, {
+            global: { stubs: { TwoFactorVerificationModal: true, Loader: true } },
+        })
+        await flushPromises()
+        expect(welcome).toHaveBeenCalledWith(`Welcome to ${name} 👋`)
+        wrapper.unmount()
     })
 
     it('shows link CTA when callback returns link required error', async () => {
@@ -456,6 +475,7 @@ describe('OIDC link flow', () => {
     })
 
     it('links account after two-factor verification when token is present', async () => {
+        pendingTwoFactorToken.value = 'password-challenge'
         setupGlobals({
             query: { oidc_link_token: 'link-token-123' },
         })
@@ -481,7 +501,7 @@ describe('OIDC link flow', () => {
         })
 
         const vm = wrapper.vm as any
-        await vm.handleTwoFactorVerifiedAndRedirect({ token: 'verified-token' })
+        await vm.handleTwoFactorVerifiedAndRedirect({ token: 'verified-token' }, 'password-challenge')
 
         expect(completeLinkIfNeededSpy).toHaveBeenCalled()
     })

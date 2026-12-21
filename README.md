@@ -13,7 +13,7 @@ FOSS users are not a conversion funnel. They chose free software on purpose.
 
 ## An open letter to OpnForm
 
-> Posted 12 July 2026. As of this writing: **152 days** with no course correction.
+> Posted 12 July 2026. As of this writing: **162 days** with no course correction.
 
 Please do the right thing. Stop enshittifying a FOSS project.
 
@@ -157,7 +157,7 @@ PLAYWRIGHT_WEBKIT=1 ./scripts/codex-worktree-test-e2e.sh --project webkit
 
 ## Dependency security
 
-The API resolves dependencies for PHP 8.3.37; use a patched PHP 8.3 or 8.4 runtime compatible with the lock and run `composer check-platform-reqs`. The client requires Node `^22.22.3 || ^24.15.0 || >=26`; CI and Docker use 24.22.1, also recorded in `client/.nvmrc`.
+The API resolves dependencies for PHP 8.3.38; use a patched PHP 8.3 or 8.4 runtime compatible with the lock and run `composer check-platform-reqs`. The client requires Node `^22.24.0 || ^24.24.0 || >=26.15.1`; CI and Docker use 24.24.0, also recorded in `client/.nvmrc`.
 
 Nuxt Content uses the native `node:sqlite` connector, including on Amplify's Node 24 runtime. Its Zod dependency is pinned to the patched v4 line through a scoped npm override; keep that override until Nuxt Content updates its dependency range.
 

@@ -8,12 +8,11 @@ class HTMLPurifier_URIScheme_notion extends \HTMLPurifier_URIScheme
 
     public $may_omit_host = true;
 
-    public function doValidate(&$uri, $config, $context)
+    public function doValidate(&$uri, $config, $context): bool
     {
         if ($uri->host == 'www.notion.so' || $uri->host == 'notion.so') {
             return true;
-        } else {
-            return false;
         }
+        return false;
     }
 }

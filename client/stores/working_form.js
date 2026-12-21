@@ -64,13 +64,15 @@ export const useWorkingFormStore = defineStore("working_form", {
       const actions = []
       let message = ''
       if (selfHosted) {
-        // Self-hosted: safety notice + docs
-        message = 'Custom code is disabled for safety on self-hosted. See technical docs to learn more.'
-        actions.push({
-          label: 'View docs',
-          icon: 'i-heroicons-book-open',
-          onclick: () => { if (import.meta.client) window.open('https://docs.opnform.com/deployment/enterprise-features/custom-code', '_blank') }
-        })
+        message = 'Custom code is disabled for safety on self-hosted.'
+        if (!useFeatureFlag('branding.hide_docs')) {
+          message += ' See technical docs to learn more.'
+          actions.push({
+            label: 'View docs',
+            icon: 'i-heroicons-book-open',
+            onclick: () => { if (import.meta.client) window.open('https://docs.opnform.com/deployment/enterprise-features/custom-code', '_blank') }
+          })
+        }
       } else {
         // Cloud requirements and Crisp help
         message = FORM_CUSTOM_CODE_REQUIREMENTS
@@ -147,11 +149,33 @@ export const useWorkingFormStore = defineStore("working_form", {
     openAddFieldSidebar(field = null) {
       if (field !== null) {
         this.setEditingField(field)
-      } else {
+      } else if (!this.hasSelectedField()) {
+        // Nothing selected: the new block goes at the end of the page shown. A selected block
+        // stays selected, and the new block goes right after it.
         this.selectedFieldIndex = null
       }
       this.showAddFieldSidebar = true
       this.showEditFieldSidebar = false
+    },
+    hasSelectedField() {
+      const index = this.selectedFieldIndex
+      return (this.showEditFieldSidebar || this.showAddFieldSidebar)
+        && Number.isInteger(index) && index >= 0 && index < (this.content?.properties?.length ?? 0)
+    },
+    /**
+     * Keeps the selection on the same block after the blocks are reordered, added to or removed,
+     * so the highlight and the next added block follow it. When the selected block itself is
+     * removed, the selection stays where it was, on the block that took its place.
+     */
+    keepSelectedField(selected) {
+      if (!selected) return
+      const index = this.objectToIndex(selected)
+      if (index !== -1) {
+        this.selectedFieldIndex = index
+      } else if (!this.hasSelectedField()) {
+        this.selectedFieldIndex = null
+        this.closeEditFieldSidebar()
+      }
     },
     closeAddFieldSidebar() {
       this.selectedFieldIndex = null
@@ -289,15 +313,17 @@ export const useWorkingFormStore = defineStore("working_form", {
         Object.assign(newBlock, originalBlockDefinition.default_values)
       }
 
-      const insertIndex = this.determineInsertIndex(index)
-      
       const newFields = clonedeep(this.content.properties || [])
+      const insertIndex = Math.max(0, Math.min(this.determineInsertIndex(index, true), newFields.length))
+      const selected = this.selectedFieldIdentity()
       newFields.splice(insertIndex, 0, newBlock)
       // Use setProperties to ensure content update triggers computed service update
       this.setProperties(newFields)
       
       if (openSettings) {
         this.openSettingsForField(insertIndex)
+      } else {
+        this.keepSelectedField(selected)
       }
     },
     addGeneratedFields(fields) {
@@ -346,10 +372,28 @@ export const useWorkingFormStore = defineStore("working_form", {
             }
           }]
         })
+        const selected = this.selectedFieldIdentity()
         const newProps = [...this.content.properties]
         newProps.splice(index, 1)
         this.setProperties(newProps)
+        this.keepSelectedField(selected)
       }
+    },
+    /**
+     * Selects a block just moved in the list of blocks and shows its page, rather than whichever
+     * block took its place. Its settings stay on the same tab when they were open.
+     */
+    selectMovedField(field, settingsWereOpen = false) {
+      const index = this.objectToIndex(field)
+      if (index === -1) return
+      const tab = settingsWereOpen ? this.selectedFieldTab : null
+      this.selectedFieldIndex = null
+      this.openSettingsForField(index, false, tab)
+    },
+    selectedFieldIdentity() {
+      if (!this.hasSelectedField()) return null
+      const field = this.content.properties[this.selectedFieldIndex]
+      return field?.id ? { id: field.id } : null
     },
     moveField(oldIndex, newIndex) {
       if (!this.content?.properties || oldIndex === newIndex) return
@@ -361,8 +405,10 @@ export const useWorkingFormStore = defineStore("working_form", {
       
       const validNewIndex = Math.max(0, Math.min(newIndex, newFields.length))
       
+      const selected = this.selectedFieldIdentity()
       newFields.splice(validNewIndex, 0, field)
       this.setProperties(newFields)
+      this.keepSelectedField(selected)
     },
     
     // Trigger sidebar bounce animation

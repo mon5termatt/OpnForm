@@ -11,7 +11,9 @@ class SafeFileResponseService
 {
     public function serve(string $path, ?string $downloadName = null): BinaryFileResponse|StreamedResponse
     {
-        abort_unless(Storage::exists($path), 404, 'File not found.');
+        $stream = Storage::readStream($path);
+
+        abort_unless(is_resource($stream), 404, 'File not found.');
 
         $downloadName = $downloadName ?? basename($path);
         $mimeType = Storage::mimeType($path) ?: 'application/octet-stream';
@@ -30,6 +32,8 @@ class SafeFileResponseService
         if (! $isInlineMedia && config('filesystems.default') === 'local') {
             $absolutePath = Storage::path($path);
             if (is_file($absolutePath)) {
+                fclose($stream);
+
                 return response()->download($absolutePath, $downloadName, $headers);
             }
         }
@@ -38,15 +42,12 @@ class SafeFileResponseService
             $headers['Content-Disposition'] = 'attachment; filename="' . $downloadName . '"';
         }
 
-        $stream = Storage::readStream($path);
-        abort_if($stream === false, 404, 'File not found.');
-
         $size = Storage::size($path);
         if (is_int($size) && $size >= 0) {
             $headers['Content-Length'] = (string) $size;
         }
 
-        return response()->stream(function () use ($stream) {
+        return response()->stream(function () use ($stream): void {
             try {
                 fpassthru($stream);
             } finally {

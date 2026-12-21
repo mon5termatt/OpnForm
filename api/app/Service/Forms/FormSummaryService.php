@@ -9,14 +9,15 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class FormSummaryService
 {
-    private const TEXT_LIST_LIMIT = 10;
-    private const CACHE_TTL_MINUTES = 15;
-    private const MAX_SUBMISSIONS_FOR_SUMMARY = 10000;
+    private const int TEXT_LIST_LIMIT = 10;
+    private const int CACHE_TTL_MINUTES = 15;
+    private const int MAX_SUBMISSIONS_FOR_SUMMARY = 10000;
 
-    private array $blockTypes;
+    private readonly array $blockTypes;
 
     public function __construct()
     {
@@ -53,7 +54,7 @@ class FormSummaryService
     ): array {
         $cacheKey = $this->getCacheKey($form, $dateFrom, $dateTo, $status);
 
-        return Cache::remember($cacheKey, self::CACHE_TTL_MINUTES * 60, function () use ($form, $dateFrom, $dateTo, $status) {
+        return Cache::remember($cacheKey, self::CACHE_TTL_MINUTES * 60, function () use ($form, $dateFrom, $dateTo, $status): array {
             return $this->computeSummary($form, $dateFrom, $dateTo, $status);
         });
     }
@@ -108,9 +109,9 @@ class FormSummaryService
             ->select(['id', 'data', 'created_at'])
             ->orderByDesc('created_at')
             ->limit(self::MAX_SUBMISSIONS_FOR_SUMMARY)
-            ->chunk(1000, function ($submissions) use ($inputProperties, &$accumulators) {
+            ->chunk(1000, function ($submissions) use ($inputProperties, &$accumulators): void {
                 foreach ($submissions as $submission) {
-                    $data = $submission->data ?? [];
+                    $data = $submission->getAttribute('data') ?? [];
 
                     // Ensure data is array (handle potential JSON parsing issues)
                     if (!is_array($data)) {
@@ -180,7 +181,7 @@ class FormSummaryService
                 'boolean' => $this->accumulateBoolean($acc, $value),
                 'text_list' => $this->accumulateText($acc, $value, $submissionId),
                 'date_summary' => $this->accumulateDate($acc, $value),
-                'matrix' => $this->accumulateMatrix($acc, $value, $property),
+                'matrix' => $this->accumulateMatrix($acc, $value),
                 'payment' => $this->accumulatePayment($acc, $value),
                 default => null,
             };
@@ -293,7 +294,7 @@ class FormSummaryService
         }
     }
 
-    private function accumulateMatrix(array &$acc, mixed $value, array $property): void
+    private function accumulateMatrix(array &$acc, mixed $value): void
     {
         // Matrix values are typically objects/arrays with row -> column mapping
         if (!is_array($value)) {
@@ -301,9 +302,7 @@ class FormSummaryService
         }
 
         foreach ($value as $row => $column) {
-            if (!isset($acc['rows'][$row])) {
-                $acc['rows'][$row] = [];
-            }
+            $acc['rows'][$row] ??= [];
 
             $columnKey = is_array($column) ? json_encode($column) : (string) $column;
             $acc['rows'][$row][$columnKey] = ($acc['rows'][$row][$columnKey] ?? 0) + 1;
@@ -313,7 +312,7 @@ class FormSummaryService
     private function accumulatePayment(array &$acc, mixed $value): void
     {
         if (is_array($value) && isset($value['amount'])) {
-            $acc['total_amount'] += (float) ($value['amount'] ?? 0);
+            $acc['total_amount'] += (float) $value['amount'];
         } elseif (is_numeric($value)) {
             $acc['total_amount'] += (float) $value;
         }
@@ -335,7 +334,7 @@ class FormSummaryService
             }
         }
 
-        if (is_array($value) && !empty($value)) {
+        if (is_array($value) && $value !== []) {
             // Try first element
             return $this->extractNumericValue(reset($value));
         }
@@ -420,7 +419,7 @@ class FormSummaryService
             'boolean' => $this->formatBoolean($acc),
             'text_list' => $this->formatTextList($acc, $fieldType, $formId),
             'date_summary' => $this->formatDateSummary($acc),
-            'matrix' => $this->formatMatrix($acc, $property),
+            'matrix' => $this->formatMatrix($acc),
             'payment' => $this->formatPayment($acc),
             default => [],
         };
@@ -519,7 +518,7 @@ class FormSummaryService
             return $values;
         }
 
-        return array_map(function ($item) use ($formId) {
+        return array_map(function ($item) use ($formId): array {
             if (empty($item['value'])) {
                 return $item;
             }
@@ -549,7 +548,7 @@ class FormSummaryService
         ];
     }
 
-    private function formatMatrix(array $acc, array $property): array
+    private function formatMatrix(array $acc): array
     {
         $rowsData = [];
 
@@ -558,7 +557,7 @@ class FormSummaryService
             $rowTotal = array_sum($columns);
 
             $rowsData[$row] = [
-                'distribution' => collect($columns)->map(function ($count, $column) use ($rowTotal) {
+                'distribution' => collect($columns)->map(function ($count, $column) use ($rowTotal): array {
                     return [
                         'value' => $column,
                         'count' => $count,
@@ -611,7 +610,7 @@ class FormSummaryService
         // Extract values for this field
         $allValues = [];
         foreach ($submissions as $submission) {
-            $data = $submission->data ?? [];
+            $data = $submission->getAttribute('data') ?? [];
             if (!is_array($data)) {
                 continue;
             }
@@ -681,7 +680,7 @@ class FormSummaryService
 
     private function getInputProperties(Form $form): Collection
     {
-        return collect($form->properties ?? [])->filter(function ($prop) {
+        return collect($form->properties ?? [])->filter(function ($prop): bool {
             $type = $prop['type'] ?? null;
 
             if (!$type || !isset($this->blockTypes[$type])) {
@@ -692,7 +691,8 @@ class FormSummaryService
         });
     }
 
-    private function buildBaseQuery(Form $form, ?string $dateFrom, ?string $dateTo, string $status)
+    /** @return HasMany<FormSubmission, Form> */
+    private function buildBaseQuery(Form $form, ?string $dateFrom, ?string $dateTo, string $status): HasMany
     {
         $query = $form->submissions();
 
@@ -725,7 +725,7 @@ class FormSummaryService
             $dateFrom ?? 'all',
             $dateTo ?? 'all',
             $status,
-            $form->updated_at?->timestamp ?? 0 // Invalidate when form is updated
+            $form->updated_at->timestamp ?? 0 // Invalidate when form is updated
         );
     }
 }

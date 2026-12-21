@@ -9,6 +9,7 @@ use Illuminate\Foundation\Auth\ResetsPasswords;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Http\JsonResponse;
 
 class ResetPasswordController extends Controller
 {
@@ -16,7 +17,7 @@ class ResetPasswordController extends Controller
         rules as protected defaultRules;
     }
 
-    protected function rules()
+    protected function rules(): array
     {
         $rules = $this->defaultRules();
         $rules['password'] = array_merge(['bail', 'string', new MaxPasswordLength()], $rules['password']);
@@ -24,9 +25,9 @@ class ResetPasswordController extends Controller
         return $rules;
     }
 
-    protected function resetPassword($user, $password)
+    protected function resetPassword($user, $password): void
     {
-        $user = DB::transaction(function () use ($user, $password) {
+        $user = DB::transaction(function () use ($user, $password): \App\Models\User {
             $user = $user->newQuery()->lockForUpdate()->findOrFail($user->id);
             $this->setUserPassword($user, $password);
             $user->setRememberToken(Str::random(60));
@@ -42,8 +43,6 @@ class ResetPasswordController extends Controller
 
     /**
      * Create a new controller instance.
-     *
-     * @return void
      */
     public function __construct()
     {
@@ -54,9 +53,8 @@ class ResetPasswordController extends Controller
      * Get the response for a successful password reset.
      *
      * @param  string  $response
-     * @return \Illuminate\Http\RedirectResponse
      */
-    protected function sendResetResponse(Request $request, $response)
+    protected function sendResetResponse(Request $request, $response): array
     {
         return ['status' => trans($response)];
     }
@@ -65,9 +63,8 @@ class ResetPasswordController extends Controller
      * Get the response for a failed password reset.
      *
      * @param  string  $response
-     * @return \Illuminate\Http\RedirectResponse
      */
-    protected function sendResetFailedResponse(Request $request, $response)
+    protected function sendResetFailedResponse(Request $request, $response): JsonResponse
     {
         return response()->json(['email' => trans($response)], 400);
     }

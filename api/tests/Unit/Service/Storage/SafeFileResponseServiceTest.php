@@ -7,23 +7,19 @@ use Tests\TestCase;
 
 uses(TestCase::class);
 
-it('serves audio assets inline', function () {
+it('serves audio assets inline', function (): void {
     $stream = fopen('php://temp', 'r+');
     fwrite($stream, 'audio content');
     rewind($stream);
 
-    Storage::shouldReceive('exists')
-        ->once()
-        ->with('forms/assets/podcast.mp3')
-        ->andReturn(true);
-    Storage::shouldReceive('mimeType')
-        ->once()
-        ->with('forms/assets/podcast.mp3')
-        ->andReturn('audio/mpeg');
     Storage::shouldReceive('readStream')
         ->once()
         ->with('forms/assets/podcast.mp3')
         ->andReturn($stream);
+    Storage::shouldReceive('mimeType')
+        ->once()
+        ->with('forms/assets/podcast.mp3')
+        ->andReturn('audio/mpeg');
     Storage::shouldReceive('size')
         ->once()
         ->with('forms/assets/podcast.mp3')
@@ -38,7 +34,7 @@ it('serves audio assets inline', function () {
     fclose($stream);
 });
 
-it('serves local attachments as downloadable files with content length', function () {
+it('serves local attachments as downloadable files with content length', function (): void {
     $relativePath = 'exports/temp/example.csv';
     $absolutePath = storage_path('app/'.$relativePath);
     @mkdir(dirname($absolutePath), 0777, true);
@@ -58,4 +54,11 @@ it('serves local attachments as downloadable files with content length', functio
     } finally {
         @unlink($absolutePath);
     }
+});
+
+it('returns a 404 before streaming a missing file', function (): void {
+    Storage::fake('local');
+
+    expect(fn (): BinaryFileResponse|\Symfony\Component\HttpFoundation\StreamedResponse => app(SafeFileResponseService::class)->serve('missing.pdf'))
+        ->toThrow(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class, 'File not found.');
 });

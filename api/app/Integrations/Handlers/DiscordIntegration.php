@@ -30,14 +30,14 @@ class DiscordIntegration extends AbstractIntegrationHandler
 
     protected function shouldRun(): bool
     {
-        return !is_null($this->getWebhookUrl())
+        return $this->getWebhookUrl() !== null
             && $this->form->workspace?->hasFeature('integrations.discord')
             && parent::shouldRun();
     }
 
     protected function getWebhookData(): array
     {
-        $settings = (array) $this->integrationData ?? [];
+        $settings = (array) $this->integrationData;
 
         $externalLinks = [];
         if (Arr::get($settings, 'link_open_form', true)) {
@@ -112,9 +112,9 @@ class DiscordIntegration extends AbstractIntegrationHandler
 
     private function escapeFormattedDataForDiscord(array $fields): array
     {
-        return array_map(function (array $field) {
+        return array_map(function (array $field): array {
             $field['value'] = is_array($field['value'] ?? null)
-                ? array_map([$this, 'escapeDiscordMarkdownText'], $field['value'])
+                ? array_map($this->escapeDiscordMarkdownText(...), $field['value'])
                 : $this->escapeDiscordMarkdownText((string) ($field['value'] ?? ''));
 
             return $field;

@@ -2,8 +2,11 @@
 
 use App\Rules\PublicMediaUrlRule;
 use Illuminate\Support\Facades\Validator;
+use Tests\TestCase;
 
-it('accepts durable public HTTPS media URLs', function () {
+uses(TestCase::class);
+
+it('accepts durable public HTTPS media URLs', function (): void {
     $validator = Validator::make([
         'media_url' => 'https://cdn.example.com/forms/header.png',
     ], [
@@ -13,7 +16,7 @@ it('accepts durable public HTTPS media URLs', function () {
     expect($validator->passes())->toBeTrue();
 });
 
-it('rejects unsafe or temporary media URLs', function (string $url, string $message) {
+it('rejects unsafe or temporary media URLs', function (string $url, string $message): void {
     $validator = Validator::make([
         'media_url' => $url,
     ], [

@@ -16,6 +16,7 @@ export function usePartialSubmission(formConfig, formDataRef, pendingSubmissionS
 
   let syncTimeout = null
   let dataWatcher = null
+  let syncGeneration = 0
 
   const getSubmissionHash = () => {
     // Prioritize hash from the pendingSubmission service (localStorage)
@@ -36,11 +37,12 @@ export function usePartialSubmission(formConfig, formDataRef, pendingSubmissionS
   }
 
   /**
-   * Clears the submission hash from both localStorage and memory.
-   * Call this after successful form submission to prevent stale data.
+   * Invalidate late responses and forget the hash. Skip the storage write
+   * when the pending submission service already cleaned up the draft.
    */
-  const clearSubmissionHash = () => {
-    pendingSubmissionService.setSubmissionHash(null)
+  const clearSubmissionHash = ({ memoryOnly = false } = {}) => {
+    syncGeneration++
+    if (!memoryOnly) pendingSubmissionService.setSubmissionHash(null)
     const key = pendingSubmissionService.formPendingSubmissionKey?.value
     if (key) {
       submissionHashes.value.delete(key)
@@ -83,6 +85,7 @@ export function usePartialSubmission(formConfig, formDataRef, pendingSubmissionS
       return
     }
 
+    const currentGeneration = syncGeneration
     try {
       const response = await formsApi.submissions.answer(config.slug, {
         ...currentData,
@@ -92,7 +95,7 @@ export function usePartialSubmission(formConfig, formDataRef, pendingSubmissionS
           ? { tracking_parameters: toValue(attribution) }
           : {}),
       })
-      if (response.submission_hash) {
+      if (currentGeneration === syncGeneration && response.submission_hash) {
         setSubmissionHash(response.submission_hash) // Use the updated setter
       }
     } catch (error) {

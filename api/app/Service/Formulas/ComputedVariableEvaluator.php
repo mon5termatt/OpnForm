@@ -6,8 +6,8 @@ use App\Models\Forms\Form;
 
 class ComputedVariableEvaluator
 {
-    private array $computedVariables;
-    private array $fieldValues;
+    private readonly array $computedVariables;
+    private readonly array $fieldValues;
     private array $evaluatedValues = [];
 
     public function __construct(array $computedVariables, array $fieldValues)
@@ -36,7 +36,7 @@ class ComputedVariableEvaluator
      */
     public function evaluateAll(): array
     {
-        if (empty($this->computedVariables)) {
+        if ($this->computedVariables === []) {
             return [];
         }
 
@@ -45,7 +45,7 @@ class ComputedVariableEvaluator
 
         try {
             $order = $resolver->getEvaluationOrder();
-        } catch (FormulaException $e) {
+        } catch (FormulaException) {
             // If there's a cycle, evaluate what we can
             $order = array_column($this->computedVariables, 'id');
         }

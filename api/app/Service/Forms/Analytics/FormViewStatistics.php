@@ -4,12 +4,13 @@ namespace App\Service\Forms\Analytics;
 
 use App\Models\Forms\Form;
 use Carbon\Carbon;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 class FormViewStatistics
 {
-    private const FIELDS = ['source', 'device', 'country', 'browser', 'os'];
+    private const array FIELDS = ['source', 'device', 'country', 'browser', 'os'];
 
     public function emptyMetadata(): array
     {
@@ -39,13 +40,14 @@ class FormViewStatistics
 
     public function groupedViews(Builder $query): Builder
     {
-        $pattern = $query->getConnection()->getDriverName() === 'mysql'
+        $connection = $query->getConnection();
+        $pattern = $connection instanceof Connection && $connection->getDriverName() === 'mysql'
             ? "COALESCE(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(meta, '$.%s')), ''), 'null'), 'Unknown')"
             : "COALESCE(NULLIF(NULLIF(meta->>'%s', ''), 'null'), 'Unknown')";
 
         foreach (self::FIELDS as $field) {
             $expression = sprintf($pattern, $field);
-            $query->selectRaw("$expression as $field")->groupByRaw($expression);
+            $query->selectRaw("{$expression} as {$field}")->groupByRaw($expression);
         }
 
         return $query->selectRaw('COUNT(*) as count');
@@ -80,7 +82,7 @@ class FormViewStatistics
             ->selectRaw('NULL as data');
         $history = DB::table('form_statistics')->where('form_id', $form->id);
         foreach (self::FIELDS as $field) {
-            $history->selectRaw("NULL as $field");
+            $history->selectRaw("NULL as {$field}");
         }
         $history->selectRaw('0 as count')->addSelect('data');
 

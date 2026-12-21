@@ -9,14 +9,12 @@ use Illuminate\Support\Facades\Schema;
 return new class () extends Migration {
     /**
      * Run the migrations.
-     *
-     * @return void
      */
-    public function up()
+    public function up(): void
     {
         $driver = DB::getDriverName();
 
-        Schema::table('templates', function (Blueprint $table) use ($driver) {
+        Schema::table('templates', function (Blueprint $table) use ($driver): void {
             if ($driver === 'mysql') {
                 $table->jsonb('questions')->default(new Expression('(JSON_ARRAY())'));
             } else {
@@ -27,12 +25,10 @@ return new class () extends Migration {
 
     /**
      * Reverse the migrations.
-     *
-     * @return void
      */
-    public function down()
+    public function down(): void
     {
-        Schema::table('templates', function (Blueprint $table) {
+        Schema::table('templates', function (Blueprint $table): void {
             $table->dropColumn('questions');
         });
     }

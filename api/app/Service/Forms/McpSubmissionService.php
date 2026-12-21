@@ -10,18 +10,17 @@ use App\Service\Billing\Feature;
 use App\Service\Billing\PlanAccessService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-class McpSubmissionService
+readonly class McpSubmissionService
 {
     public function __construct(
-        private readonly McpFormManagementService $forms,
-        private readonly FormSummaryService $summaries,
-        private readonly FormExportService $exports,
-        private readonly McpSubmissionExportRateLimiter $exportRateLimiter,
-        private readonly FormSummaryRateLimiter $summaryRateLimiter,
-        private readonly PlanAccessService $planAccess,
+        private McpFormManagementService $forms,
+        private FormSummaryService $summaries,
+        private FormExportService $exports,
+        private McpSubmissionExportRateLimiter $exportRateLimiter,
+        private FormSummaryRateLimiter $summaryRateLimiter,
+        private PlanAccessService $planAccess,
     ) {
     }
 
@@ -37,31 +36,14 @@ class McpSubmissionService
         int $perPage,
     ): array {
         $form = $this->forms->form($user, $formId);
-        $query = $this->submissionQuery($form, $status, $dateFrom, $dateTo);
-
-        if ($search) {
-            $driver = DB::connection()->getDriverName();
-
-            if ($driver === 'mysql') {
-                $query->whereRaw("JSON_SEARCH(data, 'one', ?) IS NOT NULL", ['%'.$search.'%']);
-            } elseif ($driver === 'sqlite') {
-                $query->whereRaw("EXISTS (
-                    SELECT 1 FROM json_each(data)
-                    WHERE CAST(json_each.value AS TEXT) LIKE ?
-                )", ['%'.$search.'%']);
-            } else {
-                $query->whereRaw("EXISTS (
-                    SELECT 1 FROM jsonb_each_text(data) AS kv(key, value)
-                    WHERE kv.value ILIKE ?
-                )", ['%'.$search.'%']);
-            }
-        }
-
-        $submissions = $query->orderByDesc('created_at')->paginate($perPage, ['*'], 'page', $page);
+        $submissions = $this->submissionQuery($form, $status, $dateFrom, $dateTo)
+            ->searchValues($form, $search)
+            ->orderByDesc('created_at')
+            ->paginate($perPage, ['*'], 'page', $page);
 
         return [
             'submissions' => collect($submissions->items())
-                ->map(fn (FormSubmission $submission) => $this->serialize($form, $submission))
+                ->map(fn (FormSubmission $submission): array => $this->serialize($form, $submission))
                 ->all(),
             'pagination' => [
                 'page' => $submissions->currentPage(),
@@ -151,8 +133,8 @@ class McpSubmissionService
         $this->exportRateLimiter->hit($user->id, $form->id);
 
         $columns = collect($form->properties)
-            ->filter(fn (array $property) => isset($property['id']) && ! str_starts_with((string) ($property['type'] ?? ''), 'nf-'))
-            ->mapWithKeys(fn (array $property) => [$property['id'] => true])
+            ->filter(fn (array $property): bool => isset($property['id']) && ! str_starts_with((string) ($property['type'] ?? ''), 'nf-'))
+            ->mapWithKeys(fn (array $property): array => [$property['id'] => true])
             ->put('created_at', true)
             ->all();
         $jobId = $this->exports->initializeAsyncExport($form, $user->id);
@@ -212,6 +194,7 @@ class McpSubmissionService
         ];
     }
 
+    /** @return Builder<FormSubmission> */
     private function submissionQuery(
         Form $form,
         string $status,
@@ -219,9 +202,9 @@ class McpSubmissionService
         ?string $dateTo,
     ): Builder {
         return $form->submissions()->getQuery()
-            ->when($status === 'completed', fn (Builder $query) => $query->where('status', FormSubmission::STATUS_COMPLETED))
-            ->when($status === 'partial', fn (Builder $query) => $query->where('status', FormSubmission::STATUS_PARTIAL))
-            ->when($dateFrom, fn (Builder $query) => $query->whereDate('created_at', '>=', $dateFrom))
-            ->when($dateTo, fn (Builder $query) => $query->whereDate('created_at', '<=', $dateTo));
+            ->when($status === 'completed', fn (Builder $query): Builder => $query->where('status', FormSubmission::STATUS_COMPLETED))
+            ->when($status === 'partial', fn (Builder $query): Builder => $query->where('status', FormSubmission::STATUS_PARTIAL))
+            ->when($dateFrom, fn (Builder $query): Builder => $query->whereDate('created_at', '>=', $dateFrom))
+            ->when($dateTo, fn (Builder $query): Builder => $query->whereDate('created_at', '<=', $dateTo));
     }
 }

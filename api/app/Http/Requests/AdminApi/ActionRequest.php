@@ -12,7 +12,7 @@ class ActionRequest extends FormRequest
             'action_id' => 'required|uuid',
         ];
         $operation = $this->route()?->defaults['operation'] ?? null;
-        if (!in_array($operation, ['create-template'], true)) {
+        if ($operation !== 'create-template') {
             $rules['user_id'] = 'required|integer';
         }
         return $rules + match ($operation) {
@@ -29,7 +29,7 @@ class ActionRequest extends FormRequest
 
     public function after(): array
     {
-        return [function ($validator) {
+        return [function ($validator): void {
             foreach (array_diff(array_keys($this->all()), array_keys($this->rules())) as $key) {
                 $validator->errors()->add($key, 'Unknown parameter.');
             }

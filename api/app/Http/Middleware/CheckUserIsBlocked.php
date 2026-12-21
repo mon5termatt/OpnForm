@@ -5,16 +5,16 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Symfony\Component\HttpFoundation\Response;
 
 class CheckUserIsBlocked
 {
     /**
      * Handle an incoming request.
      *
-     * @param  \Closure(\Illuminate\Http\Request): (\Illuminate\Http\Response|\Illuminate\Http\RedirectResponse)  $next
-     * @return \Illuminate\Http\Response|\Illuminate\Http\RedirectResponse
+     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
      */
-    public function handle(Request $request, Closure $next)
+    public function handle(Request $request, Closure $next): Response
     {
         if (Auth::check()) {
             $user = Auth::user();
@@ -46,8 +46,9 @@ class CheckUserIsBlocked
             }
 
             // Check if user is authenticated via JWT and has impersonation claims
-            if (auth()->guard('api')->check()) {
-                $payload = auth()->guard('api')->getPayload();
+            $guard = jwt_guard();
+            if ($guard->check()) {
+                $payload = $guard->getPayload();
 
                 $isImpersonating = $payload->get('impersonating') || $payload->get('admin_impersonating');
                 if (!$isImpersonating) {
@@ -64,7 +65,7 @@ class CheckUserIsBlocked
             }
 
             return false;
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             // Silently fail and don't allow impersonation if there are any errors
             return false;
         }

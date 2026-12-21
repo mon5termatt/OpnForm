@@ -10,7 +10,7 @@
       :show="showTwoFactorModal"
       :pending-auth-token="pendingAuthToken"
       @verified="handleTwoFactorVerifiedAndRedirect"
-      @cancel="handleTwoFactorCancel"
+      @cancel="cancelTwoFactor"
     />
 
     <v-form
@@ -34,7 +34,7 @@
         color="primary"
         variant="subtle"
         :title="publicCopy('linkYourExistingAccount')"
-        :description="publicCopy('signInOnceWithYourExistingOpnform')"
+        :description="withAppName(publicCopy('signInOnceWithYourExistingOpnform'))"
       />
 
       <UAlert
@@ -62,18 +62,18 @@
       </VTransition>  
 
       <!-- Remember Me & Forgot Password - only show when password field is visible -->
-      <div v-if="showPasswordField" class="relative flex items-center mt-1.5">
+      <div v-if="showPasswordField" class="relative mt-1.5 flex flex-wrap items-center justify-between gap-x-3">
         <CheckboxInput
-          class="w-full md:w-1/2"
+          class="w-auto!"
           name="remember"
           size="small"
           :label="publicCopy('rememberMe')"
         />
 
-        <div class="w-full md:w-1/2 text-right">
+        <div class="ml-auto text-right">
           <a
             href="#"
-            class="text-xs hover:underline text-neutral-500 sm:text-sm hover:text-neutral-700"
+            class="inline-flex min-h-11 items-center text-sm text-neutral-600 hover:text-neutral-700 hover:underline sm:min-h-0"
             @click.prevent="showForgotModal = true"
           >
             {{ publicCopy('forgotYourPassword') }}
@@ -83,7 +83,7 @@
 
       <!-- Submit Button -->
       <UButton
-        class="mt-2 text-center"
+        class="mt-2 text-center max-sm:min-h-11"
         block
         size="lg"
         :loading="form.busy"
@@ -99,7 +99,7 @@
         color="neutral"
         variant="outline"
         size="lg"
-        class="space-x-4 mt-4 flex items-center"
+        class="space-x-4 mt-4 flex items-center max-sm:min-h-11"
         block
         :disabled="form.busy"
         :loading="false"
@@ -130,7 +130,10 @@
 
     <!-- Google One Tap -->
     <ClientOnly>
-      <GoogleOneTap context="signin" />
+      <GoogleOneTap
+        context="signin"
+        @two-factor-required="takeOverTwoFactor"
+      />
     </ClientOnly>
   </div>
 </template>
@@ -146,6 +149,7 @@ import {
 import { clearOidcAutomaticRetry, storeOidcStateVerifier } from "~/lib/oidc/state-verifier"
 
 const { publicCopy, publicPath, publicLocale, publicRequestOptions } = usePublicSite()
+const { withAppName } = useInstanceBranding()
 
 // Props
 const props = defineProps({
@@ -385,9 +389,33 @@ const signInwithGoogle = () => {
   }
 }
 
-const handleTwoFactorVerifiedAndRedirect = (tokenData) => {
-  handleTwoFactorVerified(tokenData).then(() => {
-    completeLinkIfNeeded().then((shouldRedirect) => {
+// This form's 2FA modal is the only one on the sign-in page. Google One Tap hands over its
+// challenge with its own next step (its redirect), which runs once the code is verified.
+let handedOverChallenge = null
+
+const takeOverTwoFactor = (challenge) => {
+  if (challenge.challengeToken === pendingAuthToken.value) {
+    handedOverChallenge = challenge
+  }
+}
+
+const cancelTwoFactor = () => {
+  handedOverChallenge = null
+  handleTwoFactorCancel()
+}
+
+const handleTwoFactorVerifiedAndRedirect = (tokenData, challengeToken) => {
+  if (challengeToken !== pendingAuthToken.value) return
+
+  const nextStep = handedOverChallenge?.challengeToken === challengeToken
+    ? handedOverChallenge.onVerified
+    : null
+  handedOverChallenge = null
+  return handleTwoFactorVerified(tokenData).then(() => {
+    if (nextStep) {
+      return nextStep(tokenData)
+    }
+    return completeLinkIfNeeded().then((shouldRedirect) => {
       if (shouldRedirect) {
         redirect()
       }

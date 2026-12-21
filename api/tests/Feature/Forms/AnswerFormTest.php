@@ -2,7 +2,7 @@
 
 use App\Models\Forms\Form;
 
-it('can answer a form', function () {
+it('can answer a form', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -10,7 +10,7 @@ it('can answer a form', function () {
     // TODO: generate random response given a form and un-skip
 })->skip('Need to finish writing a class to generated random responses');
 
-it('can submit form if close date is in future', function () {
+it('can submit form if close date is in future', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -26,7 +26,7 @@ it('can submit form if close date is in future', function () {
         ]);
 });
 
-it('can not submit closed form', function () {
+it('can not submit closed form', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -38,7 +38,7 @@ it('can not submit closed form', function () {
         ->assertStatus(403);
 });
 
-it('can submit form till max submissions count is not reached at limit', function () {
+it('can submit form till max submissions count is not reached at limit', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -61,7 +61,7 @@ it('can submit form till max submissions count is not reached at limit', functio
         ->assertStatus(403);
 });
 
-it('can not open draft form', function () {
+it('can not open draft form', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -72,7 +72,7 @@ it('can not open draft form', function () {
         ->assertStatus(404);
 });
 
-it('can not submit draft form', function () {
+it('can not submit draft form', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -84,7 +84,7 @@ it('can not submit draft form', function () {
         ->assertStatus(403);
 });
 
-it('can not submit visibility closed form', function () {
+it('can not submit visibility closed form', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -96,14 +96,14 @@ it('can not submit visibility closed form', function () {
         ->assertStatus(403);
 });
 
-it('can not submit form with past dates', function () {
+it('can not submit form with past dates', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
 
     $submissionData = [];
-    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData) {
-        if (in_array($property['type'], ['date'])) {
+    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData): array {
+        if ($property['type'] == 'date') {
             $property['disable_past_dates'] = true;
             $submissionData[$property['id']] = now()->subDays(4)->format('Y-m-d');
         }
@@ -121,14 +121,14 @@ it('can not submit form with past dates', function () {
         ]);
 });
 
-it('can not submit form with future dates', function () {
+it('can not submit form with future dates', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
 
     $submissionData = [];
-    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData) {
-        if (in_array($property['type'], ['date'])) {
+    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData): array {
+        if ($property['type'] == 'date') {
             $property['disable_future_dates'] = true;
             $submissionData[$property['id']] = now()->addDays(4)->format('Y-m-d');
         }
@@ -146,8 +146,7 @@ it('can not submit form with future dates', function () {
         ]);
 });
 
-
-it('can submit form with passed custom validation condition', function () {
+it('can submit form with passed custom validation condition', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -173,8 +172,8 @@ it('can submit form with passed custom validation condition', function () {
     ];
     $submissionData = [];
     $validationMessage = 'Number too low';
-    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData, &$condition, &$validationMessage, $targetField) {
-        if (in_array($property['name'], ['Name'])) {
+    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData, &$condition, &$validationMessage, $targetField): array {
+        if ($property['name'] == 'Name') {
             $property['validation'] = ['error_conditions' => $condition, 'error_message' => $validationMessage];
             $submissionData[$targetField['id']] = 100;
         }
@@ -192,7 +191,7 @@ it('can submit form with passed custom validation condition', function () {
         ]);
 });
 
-it('can not submit form with failed custom validation condition', function () {
+it('can not submit form with failed custom validation condition', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -218,8 +217,8 @@ it('can not submit form with failed custom validation condition', function () {
     ];
     $submissionData = [];
     $validationMessage = 'Can only use test@gmail.com';
-    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData, &$condition, &$validationMessage, &$targetField) {
-        if (in_array($property['name'], ['Name'])) {
+    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData, &$condition, &$validationMessage, &$targetField): array {
+        if ($property['name'] == 'Name') {
             $property['validation'] = ['error_conditions' => $condition, 'error_message' => $validationMessage];
             $submissionData[$targetField['id']] = 'fail@gmail.com';
         }
@@ -237,8 +236,7 @@ it('can not submit form with failed custom validation condition', function () {
         ]);
 });
 
-
-it('can validate form answer with precognition', function () {
+it('can validate form answer with precognition', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -284,9 +282,8 @@ it('can validate form answer with precognition', function () {
 
     $response->assertSuccessfulPrecognition();
 
-
     // Select only next fields for precognition validation
-    $validateOnlyFields = $validateOnlyFields = [
+    $validateOnlyFields = [
         $properties[3]['id'],
         $properties[4]['id'],
         $properties[5]['id']
@@ -303,8 +300,7 @@ it('can validate form answer with precognition', function () {
     $response->assertStatus(422);
 });
 
-
-it('executes custom validation before required field validation', function () {
+it('executes custom validation before required field validation', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -332,8 +328,8 @@ it('executes custom validation before required field validation', function () {
 
     $submissionData = [];
     $validationMessage = 'Must use company email';
-    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData, &$condition, &$validationMessage, $emailField) {
-        if (in_array($property['name'], ['Name'])) {
+    $form->properties = collect($form->properties)->map(function ($property) use (&$submissionData, &$condition, &$validationMessage, $emailField): array {
+        if ($property['name'] == 'Name') {
             $property['required'] = true;
             $property['validation'] = ['error_conditions' => $condition, 'error_message' => $validationMessage];
             $submissionData[$emailField['id']] = 'test@other.com';
@@ -351,7 +347,7 @@ it('executes custom validation before required field validation', function () {
         ]);
 });
 
-it('can update form submission if database fields update is set', function () {
+it('can update form submission if database fields update is set', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -387,7 +383,7 @@ it('can update form submission if database fields update is set', function () {
     $this->assertEquals('Test 1', $submission->data[$nameField['id']]);
 });
 
-it('can submit form with valid multi select min/max constraints', function () {
+it('can submit form with valid multi select min/max constraints', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -426,7 +422,7 @@ it('can submit form with valid multi select min/max constraints', function () {
         ]);
 });
 
-it('rejects multi select submission below minimum selection', function () {
+it('rejects multi select submission below minimum selection', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -463,7 +459,7 @@ it('rejects multi select submission below minimum selection', function () {
         ]);
 });
 
-it('rejects multi select submission above maximum selection', function () {
+it('rejects multi select submission above maximum selection', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -500,7 +496,7 @@ it('rejects multi select submission above maximum selection', function () {
         ]);
 });
 
-it('accepts multi select submission at exact min/max boundaries', function () {
+it('accepts multi select submission at exact min/max boundaries', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);
@@ -538,7 +534,7 @@ it('accepts multi select submission at exact min/max boundaries', function () {
         ]);
 });
 
-it('accepts multi select with only min constraint', function () {
+it('accepts multi select with only min constraint', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);

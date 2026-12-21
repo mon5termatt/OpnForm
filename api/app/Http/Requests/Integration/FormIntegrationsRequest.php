@@ -23,7 +23,7 @@ class FormIntegrationsRequest extends FormRequest
         if ($request->integration_id) {
             // Load integration class, and get rules
             $integration = FormIntegration::getIntegration($request->integration_id);
-            if (! is_null($integration) && isset($integration['file_name']) && class_exists(
+            if ($integration !== null && isset($integration['file_name']) && class_exists(
                 'App\Integrations\Handlers\\' . $integration['file_name']
             )) {
                 $this->integrationClassName = 'App\Integrations\Handlers\\' . $integration['file_name'];
@@ -36,16 +36,14 @@ class FormIntegrationsRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
-     *
-     * @return array
      */
-    public function rules()
+    public function rules(): array
     {
-        $rules = array_merge([
+        return array_merge([
             'integration_id' => ['required', Rule::in(array_keys(FormIntegration::getAllIntegrations()))],
             'oauth_id' => [
                 $this->isOAuthRequired() ? 'required' : 'nullable',
-                Rule::exists('oauth_providers', 'id')->where(function ($query) {
+                Rule::exists('oauth_providers', 'id')->where(function ($query): void {
                     if ($this->form?->workspace) {
                         $query->whereIn('user_id', $this->form->workspace->users()->select('users.id'));
                         return;
@@ -64,16 +62,12 @@ class FormIntegrationsRequest extends FormRequest
             'logic' => [new IntegrationLogicRule()],
             'reactivate' => ['sometimes', 'boolean'],
         ], $this->integrationRules);
-
-        return $rules;
     }
 
     /**
      * Give the validated fields a better "human-readable" name
-     *
-     * @return array
      */
-    public function attributes()
+    public function attributes(): array
     {
         $attributes = $this->integrationClassName ? $this->integrationClassName::getValidationAttributes() : [];
 
@@ -93,7 +87,7 @@ class FormIntegrationsRequest extends FormRequest
         return $this->integrationClassName ? $this->integrationClassName::isOAuthRequired() : false;
     }
 
-    private function loadIntegrationRules()
+    private function loadIntegrationRules(): void
     {
         foreach ($this->integrationClassName::getValidationRules($this->form) as $key => $value) {
             $this->integrationRules['data.' . $key] = $value;

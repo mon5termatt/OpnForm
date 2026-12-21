@@ -8,18 +8,18 @@ use Illuminate\Support\Facades\Http;
 
 class ValidHCaptcha implements ImplicitRule
 {
-    public const H_CAPTCHA_VERIFY_URL = 'https://hcaptcha.com/siteverify';
+    public const string H_CAPTCHA_VERIFY_URL = 'https://hcaptcha.com/siteverify';
 
-    private $error = 'validation.invalid_captcha';
+    private string $error = 'validation.invalid_captcha';
 
     /**
      * Determine if the validation rule passes.
      *
      * @param  string  $attribute
      * @param  mixed  $value
-     * @return bool
+     * @return bool|null
      */
-    public function passes($attribute, $value)
+    public function passes($attribute, $value): ?bool
     {
         if (empty($value)) {
             $this->error = 'validation.complete_captcha';
@@ -44,7 +44,7 @@ class ValidHCaptcha implements ImplicitRule
      *
      * @return string
      */
-    public function message()
+    public function message(): string
     {
         return trans($this->error);
     }

@@ -6,9 +6,9 @@ use App\Service\Formulas\Functions\FunctionRegistry;
 
 class Evaluator
 {
-    private const MAX_DEPTH = 10;
+    private const int MAX_DEPTH = 10;
 
-    private array $context;
+    private readonly array $context;
 
     private int $depth = 0;
 
@@ -23,9 +23,9 @@ class Evaluator
             $ast = Parser::parse($formula);
             $evaluator = new self($context);
             return $evaluator->evaluateNode($ast);
-        } catch (FormulaException $e) {
+        } catch (FormulaException) {
             return null;
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             return null;
         }
     }
@@ -163,12 +163,12 @@ class Evaluator
             }
 
             // Evaluate all arguments
-            $args = array_map(fn ($arg) => $this->evaluateNode($arg), $node['args']);
+            $args = array_map(fn ($arg): mixed => $this->evaluateNode($arg), $node['args']);
 
             return FunctionRegistry::call($funcName, $args);
         } catch (FormulaException $e) {
             throw $e;
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             return null;
         } finally {
             $this->depth--;
@@ -202,7 +202,7 @@ class Evaluator
         }
         if (is_string($value)) {
             $lower = strtolower($value);
-            if ($lower === 'false' || $lower === 'no' || $lower === '0') {
+            if (in_array($lower, ['false', 'no', '0'], true)) {
                 return false;
             }
             return true;

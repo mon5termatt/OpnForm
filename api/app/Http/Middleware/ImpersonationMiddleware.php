@@ -7,12 +7,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Tymon\JWTAuth\Exceptions\JWTException;
+use Symfony\Component\HttpFoundation\Response;
 
 class ImpersonationMiddleware
 {
-    public const ADMIN_LOG_PREFIX = '[admin_action] ';
+    public const string ADMIN_LOG_PREFIX = '[admin_action] ';
 
-    public const LOG_ROUTES = [
+    public const array LOG_ROUTES = [
         'open.forms.integrations.events.retry',
         'open.forms.store',
         'open.forms.update',
@@ -20,7 +21,7 @@ class ImpersonationMiddleware
         'open.forms.regenerate-link',
     ];
 
-    public const ALLOWED_ROUTES = [
+    public const array ALLOWED_ROUTES = [
         'logout',
 
         // Forms
@@ -79,15 +80,16 @@ class ImpersonationMiddleware
      * Handle an incoming request.
      *
      * @param  \Closure(\Illuminate\Http\Request): (\Illuminate\Http\Response|\Illuminate\Http\RedirectResponse)  $next
-     * @return \Illuminate\Http\Response|\Illuminate\Http\RedirectResponse
      */
-    public function handle(Request $request, Closure $next)
+    public function handle(Request $request, Closure $next): Response
     {
         try {
-            if (!Auth::guard('api')->check() || !Auth::guard('api')->payload()->get('impersonating')) {
+            $guard = jwt_guard();
+            $payload = $guard->check() ? $guard->payload() : null;
+            if (! $payload?->get('impersonating')) {
                 return $next($request);
             }
-        } catch (JWTException $e) {
+        } catch (JWTException) {
             return $next($request);
         }
 
@@ -97,16 +99,17 @@ class ImpersonationMiddleware
             return response([
                 'message' => 'Unauthorized when impersonating',
                 'route' => $routeName,
-                'impersonator' => Auth::guard('api')->payload()->get('impersonator_id'),
+                'impersonator' => $payload->get('impersonator_id'),
                 'impersonated_account' => Auth::id(),
                 'url' => $request->url(),
             ], 403);
-        } elseif (in_array($routeName, self::LOG_ROUTES)) {
+        }
+        if (in_array($routeName, self::LOG_ROUTES)) {
             Log::warning(self::ADMIN_LOG_PREFIX . 'Impersonator action', [
                 'route' => $routeName,
                 'url' => $request->url(),
                 'impersonated_account' => Auth::id(),
-                'impersonator' => Auth::guard('api')->payload()->get('impersonator_id'),
+                'impersonator' => $payload->get('impersonator_id'),
             ]);
         }
 

@@ -20,9 +20,7 @@ class DependencyResolver
 
         // Update reverse dependency map
         foreach ($dependencies as $depId) {
-            if (!isset($this->dependents[$depId])) {
-                $this->dependents[$depId] = [];
-            }
+            $this->dependents[$depId] ??= [];
             $this->dependents[$depId][] = $variable['id'];
         }
     }
@@ -39,7 +37,7 @@ class DependencyResolver
             if (isset($this->dependents[$depId])) {
                 $this->dependents[$depId] = array_filter(
                     $this->dependents[$depId],
-                    fn ($id) => $id !== $variableId
+                    fn ($id): bool => $id !== $variableId
                 );
             }
         }
@@ -55,11 +53,10 @@ class DependencyResolver
         $recursionStack = [];
         $path = [];
 
-        $dfs = function ($nodeId) use (&$dfs, &$cycles, &$visited, &$recursionStack, &$path) {
+        $dfs = function ($nodeId) use (&$dfs, &$cycles, &$visited, &$recursionStack, &$path): bool {
             if (isset($recursionStack[$nodeId])) {
                 // Found a cycle
-                $cycleStart = array_search($nodeId, $path);
-                $cycle = array_slice($path, $cycleStart);
+                $cycle = array_slice($path, $recursionStack[$nodeId]);
                 $cycle[] = $nodeId;
                 $cycles[] = $cycle;
                 return true;
@@ -70,7 +67,7 @@ class DependencyResolver
             }
 
             $visited[$nodeId] = true;
-            $recursionStack[$nodeId] = true;
+            $recursionStack[$nodeId] = count($path);
             $path[] = $nodeId;
 
             $node = $this->nodes[$nodeId] ?? null;
@@ -100,7 +97,7 @@ class DependencyResolver
     public function getEvaluationOrder(): array
     {
         $cycles = $this->detectCycles();
-        if (!empty($cycles)) {
+        if ($cycles !== []) {
             $cycleStr = implode(' → ', $cycles[0]);
             throw new FormulaException("Circular dependency detected: {$cycleStr}");
         }
@@ -109,7 +106,7 @@ class DependencyResolver
         $visited = [];
         $temp = [];
 
-        $visit = function ($nodeId) use (&$visit, &$sorted, &$visited, &$temp) {
+        $visit = function ($nodeId) use (&$visit, &$sorted, &$visited, &$temp): void {
             if (isset($visited[$nodeId])) {
                 return;
             }
@@ -146,7 +143,7 @@ class DependencyResolver
         $queue = [$id];
         $seen = [];
 
-        while (!empty($queue)) {
+        while ($queue !== []) {
             $current = array_shift($queue);
             $deps = $this->dependents[$current] ?? [];
 
@@ -168,7 +165,7 @@ class DependencyResolver
         $queue = [$variableId];
         $visited = [];
 
-        while (!empty($queue)) {
+        while ($queue !== []) {
             $current = array_shift($queue);
             if (isset($visited[$current])) {
                 continue;

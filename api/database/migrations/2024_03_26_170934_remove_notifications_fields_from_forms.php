@@ -9,12 +9,10 @@ use Illuminate\Support\Facades\Schema;
 return new class () extends Migration {
     /**
      * Run the migrations.
-     *
-     * @return void
      */
-    public function up()
+    public function up(): void
     {
-        Schema::table('forms', function (Blueprint $table) {
+        Schema::table('forms', function (Blueprint $table): void {
             $table->dropColumn([
                 'notifies',
                 'notification_emails',
@@ -33,14 +31,12 @@ return new class () extends Migration {
 
     /**
      * Reverse the migrations.
-     *
-     * @return void
      */
-    public function down()
+    public function down(): void
     {
         $driver = DB::getDriverName();
 
-        Schema::table('forms', function (Blueprint $table) use ($driver) {
+        Schema::table('forms', function (Blueprint $table) use ($driver): void {
             $table->boolean('notifies')->default(false);
             $table->text('notification_emails')->nullable();
             $table->boolean('send_submission_confirmation')->default(false);

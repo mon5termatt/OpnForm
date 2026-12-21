@@ -18,15 +18,13 @@ class StripeCashReconciliationService
             $detailRows[] = $detailRow;
 
             $bucket = $detailRow['bucket'];
-            if (!isset($summary[$bucket])) {
-                $summary[$bucket] = [
-                    'label' => $detailRow['category'],
-                    'transaction_count' => 0,
-                    'amount_abs_eur' => 0.0,
-                    'fee_eur' => 0.0,
-                    'net_eur' => 0.0,
-                ];
-            }
+            $summary[$bucket] ??= [
+                'label' => $detailRow['category'],
+                'transaction_count' => 0,
+                'amount_abs_eur' => 0.0,
+                'fee_eur' => 0.0,
+                'net_eur' => 0.0,
+            ];
 
             $summary[$bucket]['transaction_count']++;
             $summary[$bucket]['amount_abs_eur'] += (float) ($detailRow['amount_abs_eur'] ?? 0);
@@ -69,7 +67,7 @@ class StripeCashReconciliationService
             'amount_abs_eur' => '',
             'fee_eur' => '',
             'net_eur' => round(array_sum(array_map(
-                fn (array $row) => $row['bucket'] === 'payouts' ? 0 : (float) ($row['net_eur'] ?? 0),
+                fn (array $row): int|float => $row['bucket'] === 'payouts' ? 0 : (float) ($row['net_eur'] ?? 0),
                 $detailRows
             )), 2),
         ];

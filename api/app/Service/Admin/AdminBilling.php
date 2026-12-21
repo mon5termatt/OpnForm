@@ -4,16 +4,17 @@ namespace App\Service\Admin;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class AdminBilling
 {
     use AdminResponses;
 
-    public function getCustomer(User $user)
+    public function getCustomer(User $user): JsonResponse
     {
         if (!$user->hasStripeId()) {
             return $this->error([
-                "message" => "Stripe user not created",
+                'message' => 'Stripe user not created',
             ]);
         }
 
@@ -25,7 +26,7 @@ class AdminBilling
         ]);
     }
 
-    public function updateCustomer(Request $request)
+    public function updateCustomer(Request $request): JsonResponse
     {
         $request->validate([
             'user_id' => 'required',
@@ -33,11 +34,11 @@ class AdminBilling
             'billing_name' => 'required|string|max:255',
         ]);
 
-        $user = User::findOrFail($request->get("user_id"));
+        $user = User::findOrFail($request->get('user_id'));
 
         if (!$user->hasStripeId()) {
             return $this->error([
-                "message" => "Stripe user not created",
+                'message' => 'Stripe user not created',
             ]);
         }
 
@@ -57,22 +58,22 @@ class AdminBilling
         return $this->success(['message' => 'Billing info updated successfully']);
     }
 
-    public function getSubscriptions(User $user)
+    public function getSubscriptions(User $user): JsonResponse
     {
         if (!$user->hasStripeId()) {
             return $this->error([
-                "message" => "Stripe user not created",
+                'message' => 'Stripe user not created',
             ]);
         }
-        $subscriptions = $user->subscriptions()->latest()->take(100)->get()->map(function ($subscription) use ($user) {
+        $subscriptions = $user->subscriptions()->latest()->take(100)->get()->map(function ($subscription) use ($user): array {
             return  [
-                "id" => $subscription->id,
-                "stripe_id" => $subscription->stripe_id,
-                "name" => ucfirst($user->name),
-                "plan" => $subscription->type,
-                "status" => $subscription->stripe_status,
-                "creation_date" => $subscription->created_at->format('Y-m-d'),
-                "canceled_at" => $subscription->ends_at ? $subscription->ends_at->format('Y-m-d') : null,
+                'id' => $subscription->id,
+                'stripe_id' => $subscription->stripe_id,
+                'name' => ucfirst($user->name),
+                'plan' => $subscription->type,
+                'status' => $subscription->stripe_status,
+                'creation_date' => $subscription->created_at->format('Y-m-d'),
+                'canceled_at' => $subscription->ends_at ? $subscription->ends_at->format('Y-m-d') : null,
             ];
         });
         return $this->success([
@@ -80,11 +81,11 @@ class AdminBilling
         ]);
     }
 
-    public function getPayments(User $user)
+    public function getPayments(User $user): JsonResponse
     {
         if (!$user->hasStripeId()) {
             return $this->error([
-                "message" => "Stripe user not created",
+                'message' => 'Stripe user not created',
             ]);
         }
         $payments = app(AdminStripe::class)->paymentRows($user);

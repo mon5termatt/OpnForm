@@ -11,10 +11,8 @@ class StoreFormZapierWebhookRequest extends FormRequest
 {
     /**
      * Get the validation rules that apply to the request.
-     *
-     * @return array
      */
-    public function rules()
+    public function rules(): array
     {
         return [
             'form_slug' => 'required|exists:forms,slug',
@@ -22,7 +20,7 @@ class StoreFormZapierWebhookRequest extends FormRequest
         ];
     }
 
-    public function instanciateHook()
+    public function instanciateHook(): FormZapierWebhook
     {
         $form = Form::whereSlug($this->form_slug)->firstOrFail();
 

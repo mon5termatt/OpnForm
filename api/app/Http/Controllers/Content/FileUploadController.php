@@ -9,15 +9,14 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Http\JsonResponse;
 
 class FileUploadController extends Controller
 {
     /**
      * Upload file to local temp
-     *
-     * @return \Illuminate\Http\JsonResponse
      */
-    public function upload(Request $request, UploadSecurityService $uploadSecurityService)
+    public function upload(Request $request, UploadSecurityService $uploadSecurityService): JsonResponse
     {
         $request->validate([
             // Temporary uploads include respondent attachments, not only form assets.

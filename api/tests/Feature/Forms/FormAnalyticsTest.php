@@ -5,8 +5,8 @@ use App\Http\Resources\FormResource;
 /**
  * Tests for form analytics feature
  */
-describe('Form Analytics Validation', function () {
-    it('can create form with valid meta pixel analytics', function () {
+describe('Form Analytics Validation', function (): void {
+    it('can create form with valid meta pixel analytics', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -30,7 +30,7 @@ describe('Form Analytics Validation', function () {
         expect($createdForm->analytics['tracking_id'])->toBe('1234567890123456');
     });
 
-    it('can create form with valid google analytics', function () {
+    it('can create form with valid google analytics', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -53,7 +53,7 @@ describe('Form Analytics Validation', function () {
         expect($createdForm->analytics['tracking_id'])->toBe('G-ABC123XYZ9');
     });
 
-    it('can create form with valid gtm analytics', function () {
+    it('can create form with valid gtm analytics', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -76,7 +76,7 @@ describe('Form Analytics Validation', function () {
         expect($createdForm->analytics['tracking_id'])->toBe('GTM-ABC1234');
     });
 
-    it('rejects tracking id with special characters', function () {
+    it('rejects tracking id with special characters', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -92,7 +92,7 @@ describe('Form Analytics Validation', function () {
             ->assertJsonValidationErrors(['analytics.tracking_id']);
     });
 
-    it('rejects tracking id with quotes', function () {
+    it('rejects tracking id with quotes', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -108,7 +108,7 @@ describe('Form Analytics Validation', function () {
             ->assertJsonValidationErrors(['analytics.tracking_id']);
     });
 
-    it('rejects tracking id with spaces', function () {
+    it('rejects tracking id with spaces', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -124,7 +124,7 @@ describe('Form Analytics Validation', function () {
             ->assertJsonValidationErrors(['analytics.tracking_id']);
     });
 
-    it('rejects tracking id exceeding max length', function () {
+    it('rejects tracking id exceeding max length', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -140,7 +140,7 @@ describe('Form Analytics Validation', function () {
             ->assertJsonValidationErrors(['analytics.tracking_id']);
     });
 
-    it('rejects invalid analytics provider', function () {
+    it('rejects invalid analytics provider', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -156,7 +156,7 @@ describe('Form Analytics Validation', function () {
             ->assertJsonValidationErrors(['analytics.provider']);
     });
 
-    it('requires tracking id when provider is set', function () {
+    it('requires tracking id when provider is set', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -172,7 +172,7 @@ describe('Form Analytics Validation', function () {
             ->assertJsonValidationErrors(['analytics.tracking_id']);
     });
 
-    it('allows empty analytics configuration', function () {
+    it('allows empty analytics configuration', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -188,23 +188,33 @@ describe('Form Analytics Validation', function () {
             ]);
     });
 
-    it('allows null analytics configuration', function () {
+    it('stores an explicit null analytics configuration as empty on creation', function (): void {
         $user = $this->actingAsBusinessUser();
-        $workspace = $this->createUserWorkspace($user);
-        $form = $this->makeForm($user, $workspace, [
-            'analytics' => null,
-        ]);
-        $formData = (new FormResource($form))->toArray(request());
+        $form = $this->makeForm($user, $this->createUserWorkspace($user));
+        $data = (new FormResource($form))->toArray(request());
+        $data['analytics'] = null;
 
-        $this->postJson(route('open.forms.store', $formData))
-            ->assertSuccessful()
-            ->assertJson([
-                'type' => 'success',
-                'message' => 'Form created.',
-            ]);
+        $response = $this->postJson(route('open.forms.store'), $data)->assertSuccessful();
+
+        expect(\App\Models\Forms\Form::findOrFail($response->json('form.id'))->analytics)->toBe([]);
     });
 
-    it('allows tracking id with dots and dashes', function () {
+    it('only clears existing analytics when explicitly requested', function (): void {
+        $user = $this->actingAsBusinessUser();
+        $analytics = ['provider' => 'google_analytics', 'tracking_id' => 'G-ABC123XYZ9'];
+        $form = $this->createForm($user, $this->createUserWorkspace($user), ['analytics' => $analytics]);
+        $data = (new FormResource($form))->toArray(request());
+        unset($data['analytics']);
+
+        $this->putJson(route('open.forms.update', $form->id), $data)->assertSuccessful();
+        expect($form->refresh()->analytics)->toEqual($analytics);
+
+        $data['analytics'] = null;
+        $this->putJson(route('open.forms.update', $form->id), $data)->assertSuccessful();
+        expect($form->refresh()->analytics)->toBe([]);
+    });
+
+    it('allows tracking id with dots and dashes', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -222,7 +232,7 @@ describe('Form Analytics Validation', function () {
         expect($createdForm->analytics['tracking_id'])->toBe('G-ABC_123.XYZ-789');
     });
 
-    it('can update form analytics', function () {
+    it('can update form analytics', function (): void {
         $user = $this->actingAsBusinessUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->createForm($user, $workspace, [
@@ -251,8 +261,20 @@ describe('Form Analytics Validation', function () {
     });
 });
 
-describe('Form Analytics Pro Feature Gating', function () {
-    it('warns about analytics cleaning for non-pro users on form create', function () {
+describe('Form Analytics Pro Feature Gating', function (): void {
+    it('does not warn free users about unconfigured analytics', function (): void {
+        $user = $this->actingAsUser();
+        $form = $this->makeForm($user, $this->createUserWorkspace($user), [
+            'analytics' => ['provider' => null, 'tracking_id' => null],
+        ]);
+        $data = (new FormResource($form))->toArray(request());
+
+        $response = $this->postJson(route('open.forms.store'), $data)->assertSuccessful();
+
+        expect($response->json('message'))->not->toContain('Pro features you used will be disabled');
+    });
+
+    it('warns about analytics cleaning for non-pro users on form create', function (): void {
         $user = $this->actingAsUser(); // Free tier user
         $workspace = $this->createUserWorkspace($user);
         $form = $this->makeForm($user, $workspace, [
@@ -271,7 +293,7 @@ describe('Form Analytics Pro Feature Gating', function () {
         expect($response->json('message'))->toContain('Pro features you used will be disabled');
     });
 
-    it('cleans analytics when public form is fetched for non-pro user', function () {
+    it('cleans analytics when public form is fetched for non-pro user', function (): void {
         $user = $this->actingAsUser(); // Free tier user
         $workspace = $this->createUserWorkspace($user);
         $form = $this->createForm($user, $workspace, [
@@ -293,7 +315,7 @@ describe('Form Analytics Pro Feature Gating', function () {
         expect($response->json('analytics'))->toBeEmpty();
     });
 
-    it('preserves analytics when public form is fetched for pro user', function () {
+    it('preserves analytics when public form is fetched for pro user', function (): void {
         $user = $this->actingAsProUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->createForm($user, $workspace, [
@@ -316,7 +338,7 @@ describe('Form Analytics Pro Feature Gating', function () {
         expect($response->json('analytics.tracking_id'))->toBe('GTM-PROACC01');
     });
 
-    it('preserves analytics in database for non-pro users', function () {
+    it('preserves analytics in database for non-pro users', function (): void {
         $user = $this->actingAsUser(); // Free tier user
         $workspace = $this->createUserWorkspace($user);
         $form = $this->createForm($user, $workspace, [

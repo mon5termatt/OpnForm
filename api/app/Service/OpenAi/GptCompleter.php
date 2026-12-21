@@ -34,7 +34,7 @@ class GptCompleter
         $this->openAi = \OpenAI::client($apiKey ?? config('services.openai.api_key'));
     }
 
-    public function setAiModel(string $model)
+    public function setAiModel(string $model): static
     {
         $this->model = $model;
 
@@ -85,7 +85,7 @@ class GptCompleter
 
     public function completeChat(array $messages, ?int $maxTokens = 4096, ?float $temperature = 0.81, ?bool $exceptJson = null): self
     {
-        if (! is_null($exceptJson)) {
+        if ($exceptJson !== null) {
             $this->expectsJson = $exceptJson;
         }
         $this->computeChatCompletion($messages, $maxTokens, $temperature)
@@ -108,6 +108,7 @@ class GptCompleter
 
     public function getArray(): array
     {
+        $exception = null;
         for ($i = 0; $i < $this->retries; $i++) {
             $payload = Str::of($this->result)->trim();
             if ($payload->contains('```json')) {
@@ -116,7 +117,6 @@ class GptCompleter
                 $payload = $payload->after('```')->before('```');
             }
             $payload = $payload->toString();
-            $exception = null;
 
             try {
                 $newPayload = (new JsonFixer())->fix($payload);
@@ -129,7 +129,7 @@ class GptCompleter
                 $this->queryCompletion();
             }
         }
-        throw $exception;
+        throw $exception ?? new \InvalidArgumentException('At least one JSON parsing attempt is required.');
     }
 
     public function getHtml(): string
@@ -173,11 +173,11 @@ class GptCompleter
             'messages' => $messages,
         ];
 
-        if (!is_null($maxTokens)) {
+        if ($maxTokens !== null) {
             $completionInput[$this->maxTokensParameter()] = $maxTokens;
         }
 
-        if (!is_null($temperature)) {
+        if ($temperature !== null) {
             $completionInput['temperature'] = $temperature;
         }
 
@@ -232,7 +232,7 @@ class GptCompleter
         $response = $this->openAi->chat()->createStreamed($this->completionInput);
         foreach ($response as $chunk) {
             $choice = $chunk->choices[0];
-            if (is_null($choice->delta->role)) {
+            if ($choice->delta->role === null) {
                 $this->result .= $choice->delta->content;
             }
         }

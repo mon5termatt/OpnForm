@@ -179,7 +179,8 @@ if (import.meta.server && formError.value) {
   console.error(`Error loading form [${slug}]:`, formError.value)
 
   if (responseStatus === 404) {
-    await performRedirect({ skipIfIframe: true })
+    // Temporary: a draft form is published later, and browsers keep a 301 for good
+    await performRedirect({ skipIfIframe: true, redirectCode: 302 })
   }
 
   setResponseStatus(
@@ -283,6 +284,7 @@ const getFontUrl = computed(() => {
   return `https://fonts.googleapis.com/css?family=${family}:wght@400,500,700,800,900&display=swap`
 })
 
+const { appName, branding } = useInstanceBranding()
 const headLinks = computed(() => {
   const links = []
   if (form.value && form.value.font_family) {
@@ -305,6 +307,8 @@ const headLinks = computed(() => {
       rel: 'shortcut icon',
       href: pageMeta.value.page_favicon
     })
+  } else if (branding.value.favicon_url) {
+    links.push({ rel: 'icon', href: branding.value.favicon_url })
   }
   return links
 })
@@ -376,7 +380,7 @@ useHead({
       // Disable template if custom SEO title
       return titleChunk
     }
-    return titleChunk ? `${titleChunk} - OpnForm` : 'OpnForm'
+    return titleChunk ? `${titleChunk} - ${appName.value}` : appName.value
   },
   link: headLinks.value,
   meta: pageMeta.value.page_favicon ? [

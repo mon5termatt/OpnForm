@@ -49,7 +49,7 @@
         
         <template
           #alerts
-          v-if="isPublicFormPage && (form.is_closed || form.visibility=='closed' || form.max_number_of_submissions_reached)"
+          v-if="showSubmissionLimit && !formManager.state.isSubmitted"
         >
           <LazyUAlert
             v-if="form.is_closed || form.visibility=='closed'"
@@ -234,6 +234,7 @@ provide('formBorderRadius', computed(() => props.form.border_radius || 'small'))
 provide('formPresentationStyle', computed(() => props.form.presentation_style || 'classic'))
 
 let formManager = null
+let initialization
 let restoreDraftAfterHydration = false
 let draftRestoration = Promise.resolve()
 const sdkBridge = shallowRef(null)
@@ -241,6 +242,16 @@ let resolveSdkBridgeReady
 const sdkBridgeReady = new Promise((resolve) => {
   resolveSdkBridgeReady = resolve
 })
+
+// Exposed before the first await: a parent's template ref gets this component as soon as its setup
+// starts, so what is exposed after an await never reaches it (the editor preview's Re-start).
+defineExpose({
+  restart,
+  get formManager() {
+    return formManager
+  },
+})
+
 if (props.form) {
   formManager = useFormManager(props.form, props.mode, {
     darkMode: darkModeRef,
@@ -266,26 +277,30 @@ if (props.form) {
   }
 
   // Await initialization so SSR includes form structure and fields
-  await formManager.initialize({
+  initialization = formManager.initialize({
     submissionId: submissionId.value,
     urlParams: getUrlParams(),
     skipPendingSubmission: restoreDraftAfterHydration,
     deferBackgroundSync: restoreDraftAfterHydration,
   })
+  await initialization
 
   if (import.meta.client && !restoreDraftAfterHydration) isRestoringDraft.value = false
 
 }
 
 // Watch for changes to the form prop and update formManager
-watch(() => props.form, (newForm) => {
+watch(() => props.form, async (newForm, previousForm) => {
   // Only update if the form has changed and formManager is initialized
   if (formManager && newForm) {
     // Update form manager with the new config
-    formManager.updateConfig(newForm, {
+    await formManager.updateConfig(newForm, {
       submissionId: submissionId.value,
       urlParams: getUrlParams(),
     })
+    if (previousForm?.is_password_protected && !newForm.is_password_protected && props.form === newForm) {
+      await recoverActiveCheckout()
+    }
   }
 })
 
@@ -309,21 +324,34 @@ watch(darkModeRef, (newDarkMode) => {
   }
 })
 
-// If auto_submit is true, trigger submit after component is mounted
-onMounted(() => {
-  if (isAutoSubmit.value && formManager) {
-    // Using nextTick to ensure form is fully rendered and initialized
-    nextTick(async () => {
-      await draftRestoration
-      const bridge = shouldLoadSdkBridge.value ? await sdkBridgeReady : null
-      await bridge?.waitForHandshake?.()
-      triggerSubmit()
-    })
-  }
-})
+const isPublicFormPage = computed(() => route.name === 'forms-slug')
+const showSubmissionLimit = computed(() => isPublicFormPage.value &&
+  (props.form.is_closed || props.form.visibility === 'closed' || props.form.max_number_of_submissions_reached))
 
-const isPublicFormPage = computed(() => {
-  return route.name === 'forms-slug'
+async function recoverActiveCheckout() {
+  if (!activeForm || props.mode !== FormMode.LIVE || !isPublicFormPage.value
+    || props.form.is_password_protected || submissionId.value) return false
+
+  const result = await formManager.recoverPendingSubmission?.()
+  if (!result || !activeForm) return false
+
+  isAutoSubmit.value = false
+  handleSubmissionSuccess(result)
+  return true
+}
+
+onMounted(async () => {
+  if (!formManager) return
+
+  await draftRestoration
+  if (await recoverActiveCheckout()) return
+
+  if (isAutoSubmit.value && activeForm) {
+    await nextTick()
+    const bridge = shouldLoadSdkBridge.value ? await sdkBridgeReady : null
+    await bridge?.waitForHandshake?.()
+    if (activeForm) triggerSubmit()
+  }
 })
 
 const shouldLoadSdkBridge = computed(() => {
@@ -449,47 +477,46 @@ const focusValidationError = () => {
   })
 }
 
+const handleSubmissionSuccess = (result) => {
+  submittedData.value = result.recovered ? null : formManager.form.data()
+  pdfDownloadUrl.value = result.pdf_download_url || null
+
+  if (result.submission_id) {
+    submissionId.value = result.submission_id
+  }
+
+  callSdkBridge('onSubmitSuccess', {
+    data: submittedData.value ?? {},
+    submissionId: result.submission_id,
+    completionTime: result.completion_time,
+  })
+
+  if (isFormOwner.value && !useIsIframe() && result.is_first_submission) {
+    showFirstSubmissionModal.value = true
+  }
+
+  emit('submitted', true)
+  if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
 const triggerSubmit = () => {
   if (restoreDraftAfterHydration) return draftRestoration.then(triggerSubmit)
   if (!formManager || isProcessing.value || formManager.hasPendingFileUploads?.value) return
 
-  // Emit SDK submitStart event
   callSdkBridge('onSubmitStart')
-
   formManager.submit({
     submissionId: submissionId.value
   }).then(result => {
-      if (result) {
-        submittedData.value = formManager.form.data()
-        pdfDownloadUrl.value = result.pdf_download_url || null
-        
-        if (result?.submission_id) {
-          submissionId.value = result.submission_id
-        }
-
-        // Emit SDK submit success event
-        callSdkBridge('onSubmitSuccess', {
-          data: submittedData.value,
-          submissionId: result?.submission_id,
-          completionTime: result?.completion_time
-        })
-
-        if (isFormOwner.value && !useIsIframe() && result?.is_first_submission) {
-          showFirstSubmissionModal.value = true
-        }
-        
-        emit('submitted', true)
-
-        // Ensure the submitted view starts at the top (parity with page change scroll)
-        if (import.meta.client) {
-          window.scrollTo({ top: 0, behavior: 'smooth' })
-        }
-      } else {
-        console.warn('Form submission failed via composable, but no error thrown?')
-        alert.error(t('forms.submission_error'))
-      }
-    })
+    if (!activeForm) return
+    if (result) {
+      handleSubmissionSuccess(result)
+    } else {
+      console.warn('Form submission failed via composable, but no error thrown?')
+      alert.error(t('forms.submission_error'))
+    }
+  })
     .catch(error => {
+      if (!activeForm) return
       console.error(error)
       
       // Emit SDK submit error event
@@ -507,8 +534,10 @@ const triggerSubmit = () => {
     })
 }
 
-const restart = async () => {
+async function restart() {
   if (!formManager) return
+  await initialization
+  if (formManager.canReset?.() === false) return
   submittedData.value = null
   submissionId.value = null
   pdfDownloadUrl.value = null
@@ -526,12 +555,14 @@ const restart = async () => {
   }
   
   // Single restart call with conditional options
-  await formManager.restart({
+  const restarting = await formManager.restart({
     urlParams: shouldClearUrl ? new URLSearchParams() : urlParams,
     submissionId: null,
     skipUrlParams: shouldClearUrl
   })
   
+  if (restarting === false) return
+
   // Emit SDK reset event
   callSdkBridge('onReset')
   
@@ -577,11 +608,6 @@ const passwordEntered = () => {
     addPasswordError(t('forms.password_required'))
   }
 }
-
-defineExpose({
-  restart,
-  formManager
-})
 
 </script>
 

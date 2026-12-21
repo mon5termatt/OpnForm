@@ -21,7 +21,7 @@ class GenerateTemplateMetadataPrompt extends Prompt
     /**
      * The prompt template for generating template metadata
      */
-    public const PROMPT_TEMPLATE = <<<'EOD'
+    public const string PROMPT_TEMPLATE = <<<'EOD'
         I need to generate metadata for a form template about: "{templatePrompt}"
         
         Please generate the following information for this template:
@@ -187,7 +187,7 @@ class GenerateTemplateMetadataPrompt extends Prompt
      */
     protected function initialize(): void
     {
-        if (empty($this->availableIndustries) || empty($this->availableTypes)) {
+        if ($this->availableIndustries === [] || $this->availableTypes === []) {
             throw new \InvalidArgumentException('Failed to load available industries and types from the database');
         }
 

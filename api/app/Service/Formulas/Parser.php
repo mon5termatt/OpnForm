@@ -4,7 +4,7 @@ namespace App\Service\Formulas;
 
 class Parser
 {
-    private array $tokens;
+    private readonly array $tokens;
     private int $current = 0;
 
     public function __construct(array $tokens)
@@ -66,15 +66,6 @@ class Parser
         return $this->peek()->type === $type;
     }
 
-    private function checkValue(string $type, mixed $value): bool
-    {
-        if ($this->isAtEnd()) {
-            return false;
-        }
-        $token = $this->peek();
-        return $token->type === $type && $token->value === $value;
-    }
-
     private function consume(string $type, string $message): Token
     {
         if ($this->check($type)) {
@@ -90,7 +81,7 @@ class Parser
     private function match(string $type, array $values = []): bool
     {
         if ($this->check($type)) {
-            if (empty($values) || in_array($this->peek()->value, $values)) {
+            if ($values === [] || in_array($this->peek()->value, $values)) {
                 $this->advance();
                 return true;
             }

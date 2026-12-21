@@ -20,8 +20,6 @@ use App\Service\Forms\FormValidationIssueMapper;
 
 /**
  * Abstract class to validate create/update forms
- *
- * Class UserFormRequest
  */
 abstract class UserFormRequest extends \Illuminate\Foundation\Http\FormRequest
 {
@@ -30,10 +28,10 @@ abstract class UserFormRequest extends \Illuminate\Foundation\Http\FormRequest
     public function __construct(Request $request)
     {
         // Get form from route model binding instead of middleware
-        $this->form = $request?->route('form') ?? null;
+        $this->form = $request->route('form');
     }
 
-    protected function prepareForValidation()
+    protected function prepareForValidation(): void
     {
         $this->merge(app(FormDataNormalizer::class)->normalize($this->all()));
     }
@@ -41,10 +39,9 @@ abstract class UserFormRequest extends \Illuminate\Foundation\Http\FormRequest
     /**
      * Handle a failed validation attempt.
      *
-     * @return void
      * @throws \Illuminate\Validation\ValidationException
      */
-    protected function failedValidation(Validator $validator)
+    protected function failedValidation(Validator $validator): never
     {
         // Log validation errors to default log and Slack
         $errors = $validator->errors()->toArray();
@@ -78,10 +75,8 @@ abstract class UserFormRequest extends \Illuminate\Foundation\Http\FormRequest
 
     /**
      * Get the validation rules that apply to the request.
-     *
-     * @return array
      */
-    public function rules()
+    public function rules(): array
     {
         // Get the workspace from the form being updated or the current user's workspace
         $workspace = null;
@@ -107,7 +102,7 @@ abstract class UserFormRequest extends \Illuminate\Foundation\Http\FormRequest
 
         if ($this->form) {
             $pdfTemplateIdRules[] = Rule::exists('pdf_templates', 'id')
-                ->where(fn ($query) => $query->where('form_id', $this->form->id));
+                ->where(fn ($query): \Illuminate\Database\Query\Builder => $query->where('form_id', $this->form->id));
         }
 
         return [
@@ -220,10 +215,8 @@ abstract class UserFormRequest extends \Illuminate\Foundation\Http\FormRequest
 
     /**
      * Get the validation messages that apply to the request.
-     *
-     * @return array
      */
-    public function messages()
+    public function messages(): array
     {
         // Note: Property-specific messages are now handled by FormPropertiesRule
         // for better performance (single-pass validation)

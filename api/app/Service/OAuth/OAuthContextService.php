@@ -5,8 +5,6 @@ namespace App\Service\OAuth;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * OAuthContextService
- *
  * Manages OAuth flow context and metadata across authentication attempts.
  * Handles storage and retrieval of temporary data needed during OAuth callbacks:
  * - State tokens (for security in redirect-based flows)
@@ -19,9 +17,9 @@ use Illuminate\Support\Facades\Cache;
  */
 class OAuthContextService
 {
-    private const CACHE_TTL_MINUTES = 5;
-    private const REDIRECT_CONTEXT_PREFIX = 'oauth-context:state:';
-    private const WIDGET_CONTEXT_PREFIX = 'oauth-context:widget:';
+    private const int CACHE_TTL_MINUTES = 5;
+    private const string REDIRECT_CONTEXT_PREFIX = 'oauth-context:state:';
+    private const string WIDGET_CONTEXT_PREFIX = 'oauth-context:widget:';
 
     /**
      * Store OAuth context with a unique state token
@@ -67,7 +65,7 @@ class OAuthContextService
      */
     public function getContext(?string $stateToken = null): ?array
     {
-        $stateToken = $stateToken ?? request()->input('state');
+        $stateToken ??= request()->input('state');
 
         if (!$stateToken) {
             return null;
@@ -84,7 +82,7 @@ class OAuthContextService
     /** Atomically remove the state before any provider exchange or account mutation. */
     public function consumeContext(string $stateToken): ?array
     {
-        $context = Cache::lock('oauth-consume:' . $stateToken, 10)->get(function () use ($stateToken) {
+        $context = Cache::lock('oauth-consume:' . $stateToken, 10)->get(function () use ($stateToken): ?array {
             $key = self::REDIRECT_CONTEXT_PREFIX . $stateToken;
             $context = Cache::get($key);
             Cache::forget($key);
@@ -111,7 +109,7 @@ class OAuthContextService
      */
     public function clearContext(?string $stateToken = null): void
     {
-        $stateToken = $stateToken ?? request()->input('state');
+        $stateToken ??= request()->input('state');
 
         if ($stateToken) {
             $key = self::REDIRECT_CONTEXT_PREFIX . $stateToken;

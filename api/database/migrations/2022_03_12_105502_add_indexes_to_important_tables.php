@@ -8,16 +8,14 @@ class AddIndexesToImportantTables extends Migration
 {
     /**
      * Run the migrations.
-     *
-     * @return void
      */
-    public function up()
+    public function up(): void
     {
-        Schema::table('form_submissions', function (Blueprint $table) {
+        Schema::table('form_submissions', function (Blueprint $table): void {
             $table->index('form_id');
         });
 
-        Schema::table('forms', function (Blueprint $table) {
+        Schema::table('forms', function (Blueprint $table): void {
             $table->index('workspace_id');
             $table->index('slug');
         });
@@ -25,16 +23,14 @@ class AddIndexesToImportantTables extends Migration
 
     /**
      * Reverse the migrations.
-     *
-     * @return void
      */
-    public function down()
+    public function down(): void
     {
-        Schema::table('form_submissions', function (Blueprint $table) {
+        Schema::table('form_submissions', function (Blueprint $table): void {
             $table->dropIndex('form_id');
         });
 
-        Schema::table('forms', function (Blueprint $table) {
+        Schema::table('forms', function (Blueprint $table): void {
             $table->dropIndex('workspace_id');
             $table->dropIndex('slug');
         });

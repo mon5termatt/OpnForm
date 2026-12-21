@@ -6,12 +6,12 @@ use Illuminate\Support\Facades\File;
 
 class S3KeyCleaner
 {
-    public static function sanitize($objectKey, $separator = '-')
+    public static function sanitize($objectKey, $separator = '-'): string
     {
         return (new self())->sanitizeS3Key($objectKey, $separator);
     }
 
-    public function replaceLatinCharacters($value)
+    public function replaceLatinCharacters($value): string
     {
         // Load the latin map
         $latinMap = json_decode(File::get(resource_path('data/latin-map.json')), true);
@@ -25,26 +25,26 @@ class S3KeyCleaner
         return $result;
     }
 
-    private function removeIllegalCharacters($value)
+    private function removeIllegalCharacters(string $value): string
     {
         $SAFE_CHARACTERS = '/[^0-9a-zA-Z! _\\.\\*\'\\(\\)\\-\\/]/';
         return preg_replace($SAFE_CHARACTERS, '', $value);
     }
 
-    private function isValidSeparator($separator)
+    private function isValidSeparator(?string $separator): bool
     {
         $SAFE_CHARACTERS = '/[^0-9a-zA-Z! _\\.\\*\'\\(\\)\\-\\/]/';
         return $separator && !preg_match($SAFE_CHARACTERS, $separator);
     }
 
-    public function sanitizeS3Key($objectKey, $separator = '-')
+    public function sanitizeS3Key($objectKey, $separator = '-'): string
     {
         if (!$this->isValidSeparator($separator)) {
-            throw new \Exception("${separator} is not a valid separator");
+            throw new \Exception("{$separator} is not a valid separator");
         }
 
         if (!$objectKey || (!is_string($objectKey) && !is_numeric($objectKey))) {
-            throw new \Exception("Invalid object key: Expected non-empty string or number, received " . (is_object($objectKey) ? get_class($objectKey) : gettype($objectKey)));
+            throw new \Exception('Invalid object key: Expected non-empty string or number, received ' . (is_object($objectKey) ? $objectKey::class : gettype($objectKey)));
         }
 
         if (is_numeric($objectKey)) {

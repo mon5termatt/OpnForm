@@ -14,9 +14,8 @@ class OAuthProviderResource extends JsonResource
      * Transform the resource into an array.
      *
      * @param  \Illuminate\Http\Request  $request
-     * @return array
      */
-    public function toArray($request)
+    public function toArray($request): array
     {
         $userId = Auth::id();
         $intention = cache()->get("oauth-intention:{$userId}");
@@ -29,7 +28,7 @@ class OAuthProviderResource extends JsonResource
             'intention' => $intention,
             'user' => $this->whenLoaded(
                 'user',
-                fn () => OAuthProviderUserResource::make($this->resource->user),
+                fn (): OAuthProviderUserResource => OAuthProviderUserResource::make($this->resource->user),
                 null,
             ),
             'scopes' => $this->resource->scopes

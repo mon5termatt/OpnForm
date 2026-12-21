@@ -20,6 +20,10 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 class FormSubmissionController extends Controller
 {
@@ -29,27 +33,12 @@ class FormSubmissionController extends Controller
         $this->middleware('signed:relative', ['only' => ['submissionFile']]);
     }
 
-    public function submissions(Form $form)
+    public function submissions(Form $form): AnonymousResourceCollection
     {
         $this->authorize('view', $form);
 
-        $query = $form->submissions()->with('form');
-
-        // Handle search parameter - search only in JSON values, not keys
-        if (request()->has('search') && !empty(request()->get('search'))) {
-            $searchTerm = request()->get('search');
-
-            if (config('database.default') === 'mysql') {
-                // MySQL: Use JSON_SEARCH to find values containing the search term
-                $query->whereRaw("JSON_SEARCH(data, 'one', ?) IS NOT NULL", ["%{$searchTerm}%"]);
-            } else {
-                // PostgreSQL: Use jsonb_each_text to search only in values
-                $query->whereRaw("EXISTS (
-                    SELECT 1 FROM jsonb_each_text(data) AS kv(key, value) 
-                    WHERE kv.value ILIKE ?
-                )", ["%{$searchTerm}%"]);
-            }
-        }
+        $filters = request()->validate(['search' => ['nullable', 'string']]);
+        $query = $form->submissions()->with('form')->searchValues($form, $filters['search'] ?? null);
 
         // Handle status filtering for pro forms with partial submissions
         if (request()->has('status') && request()->get('status') !== 'all') {
@@ -70,7 +59,7 @@ class FormSubmissionController extends Controller
         return FormSubmissionResource::collection($query->paginate($perPage));
     }
 
-    public function fetch(Form $form, $submission_id)
+    public function fetch(Form $form, $submission_id): FormSubmissionResource
     {
         $this->authorize('view', $form);
 
@@ -79,7 +68,7 @@ class FormSubmissionController extends Controller
         return new FormSubmissionResource($submission);
     }
 
-    public function update(AnswerFormRequest $request, Form $form, $submission_id)
+    public function update(AnswerFormRequest $request, Form $form, $submission_id): JsonResponse
     {
         $submission = $form->submissions()->where('id', $submission_id)->firstOrFail();
         $submission->setRelation('form', $form);
@@ -102,9 +91,9 @@ class FormSubmissionController extends Controller
 
     // ===== EXPORT METHODS =====
 
-    public function export(FormSubmissionExportRequest $request, Form $form, FormExportService $exportService)
+    public function export(FormSubmissionExportRequest $request, Form $form, FormExportService $exportService): JsonResponse|BinaryFileResponse
     {
-        $displayColumns = collect($request->columns)->filter(fn ($value, $key) => $value === true)->toArray();
+        $displayColumns = collect($request->columns)->filter(fn ($value, $key): bool => $value === true)->toArray();
         $submissionIds = $request->input('submissionIds') ?? [];
         $format = $request->validated('format', 'csv');
         $submissionCount = !empty($submissionIds) ? count($submissionIds) : null;
@@ -118,7 +107,7 @@ class FormSubmissionController extends Controller
         return $this->processSyncExport($form, $displayColumns, $submissionIds, $format, $exportService);
     }
 
-    public function exportStatus(Form $form, string $jobId, FormExportService $exportService)
+    public function exportStatus(Form $form, string $jobId, FormExportService $exportService): JsonResponse|ExportJobStatusResource
     {
         $this->authorize('view', $form);
 
@@ -137,7 +126,7 @@ class FormSubmissionController extends Controller
         return new ExportJobStatusResource($jobData);
     }
 
-    private function startAsyncExport(Form $form, array $displayColumns, array $submissionIds, string $format, FormExportService $exportService)
+    private function startAsyncExport(Form $form, array $displayColumns, array $submissionIds, string $format, FormExportService $exportService): JsonResponse
     {
         $jobId = $exportService->initializeAsyncExport($form, Auth::id());
 
@@ -150,12 +139,12 @@ class FormSubmissionController extends Controller
         ]);
     }
 
-    private function processSyncExport(Form $form, array $displayColumns, array $submissionIds, string $format, FormExportService $exportService)
+    private function processSyncExport(Form $form, array $displayColumns, array $submissionIds, string $format, FormExportService $exportService): BinaryFileResponse
     {
         $fileLinkExpiresAt = $exportService->fileLinkExpiresAt($form);
         $submissionQuery = $exportService->submissionQuery($form, $submissionIds);
         $numericColumns = $exportService->numericColumns($form, $format);
-        $rows = function () use ($exportService, $submissionQuery, $form, $displayColumns, $fileLinkExpiresAt, $numericColumns) {
+        $rows = function () use ($exportService, $submissionQuery, $form, $displayColumns, $fileLinkExpiresAt, $numericColumns): \Generator {
             foreach ($exportService->iterateSubmissions($submissionQuery, 500) as $submission) {
                 yield $exportService->formatSubmissionForExport(
                     $form,
@@ -176,7 +165,7 @@ class FormSubmissionController extends Controller
         )->deleteFileAfterSend();
     }
 
-    public function submissionFile(Form $form, $filename)
+    public function submissionFile(Form $form, $filename): Response
     {
         // Decode the base64url encoded filename
         // See: https://github.com/OpnForm/OpnForm/issues/1024
@@ -216,7 +205,7 @@ class FormSubmissionController extends Controller
         );
     }
 
-    public function destroy(Form $form, $submission_id, DeleteFormSubmission $deleteSubmission)
+    public function destroy(Form $form, $submission_id, DeleteFormSubmission $deleteSubmission): JsonResponse
     {
         $this->authorize('delete', $form);
 
@@ -229,7 +218,7 @@ class FormSubmissionController extends Controller
         ]);
     }
 
-    public function destroyMulti(Request $request, Form $form, DeleteFormSubmission $deleteSubmission)
+    public function destroyMulti(Request $request, Form $form, DeleteFormSubmission $deleteSubmission): JsonResponse
     {
         $request->validate([
             'submissionIds' => 'required|array',

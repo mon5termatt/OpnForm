@@ -32,7 +32,7 @@ function setupUsers()
     return [$moderator, $user, $workspace];
 }
 
-it('can block a user', function () {
+it('can block a user', function (): void {
     Mail::fake();
     [$moderator, $user, $workspace] = setupUsers();
 
@@ -55,18 +55,17 @@ it('can block a user', function () {
     expect($lastBlock['blocked_at'])->not->toBeNull();
     expect($lastBlock['unblocked_at'])->toBeNull();
 
-    Mail::assertSent(UserBlockedEmail::class, function ($mail) use ($user) {
+    Mail::assertSent(UserBlockedEmail::class, function ($mail) use ($user): bool {
         return $mail->hasTo($user->email);
     });
 });
 
-it('can unblock a user', function () {
+it('can unblock a user', function (): void {
     Mail::fake();
     [$moderator, $user, $workspace] = setupUsers();
     $user->blockUser('Initial reason', $moderator->id);
     $user->refresh();
     expect($user->is_blocked)->toBeTrue();
-
 
     $this->actingAs($moderator)
         ->postJson('/moderator/unblock-user', [
@@ -86,12 +85,12 @@ it('can unblock a user', function () {
     expect($lastBlock['unblocked_by'])->toBe($moderator->id);
     expect($lastBlock['unblocked_at'])->not->toBeNull();
 
-    Mail::assertSent(UserUnblockedEmail::class, function ($mail) use ($user) {
+    Mail::assertSent(UserUnblockedEmail::class, function ($mail) use ($user): bool {
         return $mail->hasTo($user->email);
     });
 });
 
-it('does not allow a non-moderator to block a user', function () {
+it('does not allow a non-moderator to block a user', function (): void {
     $nonModerator = User::factory()->create();
     $user = User::factory()->create();
 
@@ -103,7 +102,7 @@ it('does not allow a non-moderator to block a user', function () {
         ->assertForbidden();
 });
 
-it('stores previous form visibility status when blocking a user', function () {
+it('stores previous form visibility status when blocking a user', function (): void {
     Mail::fake();
     [$moderator, $user, $workspace] = setupUsers();
 
@@ -152,7 +151,7 @@ it('stores previous form visibility status when blocking a user', function () {
     expect($draftForm->tags)->not->toContain('previous-status-draft');
 });
 
-it('restores previous form visibility status when unblocking a user', function () {
+it('restores previous form visibility status when unblocking a user', function (): void {
     Mail::fake();
     [$moderator, $user, $workspace] = setupUsers();
 
@@ -200,7 +199,7 @@ it('restores previous form visibility status when unblocking a user', function (
     expect($closedForm->tags)->not->toContain('previous-status-closed');
 });
 
-it('handles forms with invalid previous status tags gracefully', function () {
+it('handles forms with invalid previous status tags gracefully', function (): void {
     Mail::fake();
     [$moderator, $user, $workspace] = setupUsers();
 

@@ -7,6 +7,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * Lightweight resource for form list endpoints.
  * Excludes heavy fields like `properties` and `removed_properties` to reduce response size.
+ *
+ * @mixin \App\Models\Forms\Form
  */
 class FormListResource extends JsonResource
 {
@@ -14,9 +16,8 @@ class FormListResource extends JsonResource
      * Transform the resource into an array.
      *
      * @param  \Illuminate\Http\Request  $request
-     * @return array
      */
-    public function toArray($request)
+    public function toArray($request): array
     {
         return [
             'id' => $this->id,

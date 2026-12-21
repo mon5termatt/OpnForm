@@ -41,7 +41,7 @@ class GetStripeAccountRequest extends FormRequest
                 'sometimes',
                 'required',
                 'integer',
-                Rule::exists('oauth_providers', 'id')->where(function ($query) {
+                Rule::exists('oauth_providers', 'id')->where(function ($query): void {
                     // Ensure the provider belongs to the authenticated user if provided
                     if (Auth::check()) {
                         $query->where('user_id', Auth::id());
@@ -71,9 +71,7 @@ class GetStripeAccountRequest extends FormRequest
         }
 
         // Cache the loaded provider to avoid redundant queries
-        if ($this->previewProvider === null) {
-            $this->previewProvider = OAuthProvider::find($this->input('oauth_provider_id'));
-        }
+        $this->previewProvider ??= OAuthProvider::find($this->input('oauth_provider_id'));
 
         return $this->previewProvider;
     }

@@ -2,8 +2,8 @@
 
 use Illuminate\Support\Str;
 
-describe('Form submission sanitization', function () {
-    it('preserves plain text-like fields and cleans rich_text', function () {
+describe('Form submission sanitization', function (): void {
+    it('preserves plain text-like fields and cleans rich_text', function (): void {
         $user = $this->actingAsUser();
         $workspace = $this->createUserWorkspace($user);
         $form = $this->createForm($user, $workspace);
@@ -23,7 +23,7 @@ describe('Form submission sanitization', function () {
         $form->save();
 
         $xss = "<img src=x onerror=alert('xss')>Hello";
-        $rtXss = "<p onclick=alert(1)><script>alert(1)</script><a href=javascript:alert(1)>bad</a><strong>ok</strong></p>";
+        $rtXss = '<p onclick=alert(1)><script>alert(1)</script><a href=javascript:alert(1)>bad</a><strong>ok</strong></p>';
 
         $payload = [
             $nameField['id'] => $xss,

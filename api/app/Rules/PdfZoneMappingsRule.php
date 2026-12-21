@@ -14,7 +14,7 @@ class PdfZoneMappingsRule implements ValidationRule
 {
     private array $errors = [];
 
-    public function __construct(private ?Form $form = null)
+    public function __construct(private readonly ?Form $form = null)
     {
     }
 
@@ -34,8 +34,9 @@ class PdfZoneMappingsRule implements ValidationRule
         $validFieldIds = [];
         $validComputedVariableIds = [];
         if ($this->form) {
-            if (is_array($this->form->properties)) {
-                $validFieldIds = array_column($this->form->properties, 'id');
+            $properties = $this->form->getAttribute('properties');
+            if (is_array($properties)) {
+                $validFieldIds = array_column($properties, 'id');
             }
             if (is_array($this->form->computed_variables)) {
                 $validComputedVariableIds = array_column($this->form->computed_variables, 'id');
@@ -46,7 +47,7 @@ class PdfZoneMappingsRule implements ValidationRule
             $this->validateZone($zone, $index, $validFieldIds, $validComputedVariableIds);
         }
 
-        if (!empty($this->errors)) {
+        if ($this->errors !== []) {
             $fail('Zone mappings validation failed: ' . implode('; ', $this->errors));
         }
     }
@@ -102,11 +103,11 @@ class PdfZoneMappingsRule implements ValidationRule
         if ($hasStaticText) {
             $text = trim(strip_tags((string) ($zone['static_text'] ?? '')));
             if ($text === '') {
-                $this->errors[] = "Static text should not be empty";
+                $this->errors[] = 'Static text should not be empty';
             }
         }
         if ($hasStaticImage && (string) ($zone['static_image'] ?? '') === '') {
-            $this->errors[] = "Static image should not be empty";
+            $this->errors[] = 'Static image should not be empty';
         }
 
         // If field_id is set and we have a form context, validate it exists

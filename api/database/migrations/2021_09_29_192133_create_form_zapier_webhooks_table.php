@@ -8,12 +8,10 @@ class CreateFormZapierWebhooksTable extends Migration
 {
     /**
      * Run the migrations.
-     *
-     * @return void
      */
-    public function up()
+    public function up(): void
     {
-        Schema::create('form_zapier_webhooks', function (Blueprint $table) {
+        Schema::create('form_zapier_webhooks', function (Blueprint $table): void {
             $table->id();
             $table->foreignIdFor(\App\Models\Forms\Form::class, 'form_id');
             $table->string('hook_url');
@@ -24,10 +22,8 @@ class CreateFormZapierWebhooksTable extends Migration
 
     /**
      * Reverse the migrations.
-     *
-     * @return void
      */
-    public function down()
+    public function down(): void
     {
         Schema::dropIfExists('form_zapier_webhooks');
     }

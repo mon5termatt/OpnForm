@@ -24,19 +24,21 @@ class MakeIntegration extends AbstractIntegrationHandler
 
     protected function shouldRun(): bool
     {
-        return !is_null($this->getWebhookUrl()) && parent::shouldRun();
+        return $this->getWebhookUrl() !== null && parent::shouldRun();
     }
 
-    public function handle(): void
+    public function handle(): null
     {
         if (empty($this->integrationData->webhook_secret)) {
             parent::handle();
-            return;
+            return null;
         }
 
         if ($this->shouldRun()) {
             $this->sendJsonWebhook(Http::throw());
         }
+
+        return null;
     }
 
     protected function getWebhookData(): array

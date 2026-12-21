@@ -12,82 +12,78 @@ use Stevebauman\Purify\Facades\Purify;
 
 class FormSubmissionFormatter
 {
-    public const SIGNED_FILE_URL_EXPIRATION_MINUTES = 60 * 24;
+    public const int SIGNED_FILE_URL_EXPIRATION_MINUTES = 60 * 24;
 
     /**
      * If true, creates html <a> links for emails and urls
-     *
-     * @var bool
      */
-    private $createLinks = false;
+    private bool $createLinks = false;
 
     /**
      * If true, serialize arrays
-     *
-     * @var bool
      */
-    private $outputStringsOnly = false;
+    private bool $outputStringsOnly = false;
 
-    private $showHiddenFields = false;
+    private bool $showHiddenFields = false;
 
-    private $setEmptyForNoValue = false;
+    private bool $setEmptyForNoValue = false;
 
-    private $showRemovedFields = false;
+    private bool $showRemovedFields = false;
 
-    private $useSignedUrlForFiles = false;
+    private bool $useSignedUrlForFiles = false;
 
     private ?Carbon $signedFileUrlExpiration = null;
 
     /**
      * Logic resolver needs an array id => value, so we create it here
      */
-    private $idFormData = null;
+    private ?array $idFormData = null;
 
-    public function __construct(private Form $form, private array $formData)
+    public function __construct(private readonly Form $form, private readonly array $formData)
     {
         $this->initIdFormData();
     }
 
-    public function createLinks()
+    public function createLinks(): static
     {
         $this->createLinks = true;
 
         return $this;
     }
 
-    public function showHiddenFields()
+    public function showHiddenFields(): static
     {
         $this->showHiddenFields = true;
 
         return $this;
     }
 
-    public function outputStringsOnly()
+    public function outputStringsOnly(): static
     {
         $this->outputStringsOnly = true;
 
         return $this;
     }
 
-    public function setEmptyForNoValue()
+    public function setEmptyForNoValue(): static
     {
         $this->setEmptyForNoValue = true;
 
         return $this;
     }
 
-    public function showRemovedFields()
+    public function showRemovedFields(): static
     {
         $this->showRemovedFields = true;
 
         return $this;
     }
 
-    public function useSignedUrlForFiles(?Carbon $expiresAt = null)
+    public function useSignedUrlForFiles(?Carbon $expiresAt = null): static
     {
         $this->useSignedUrlForFiles = true;
         $this->signedFileUrlExpiration = $expiresAt ?? app(ExternalSubmissionFileLinkPolicy::class)
-            ->expiresAt($this->form->workspace);
+            ->expiresAt($this->form->requireWorkspace());
 
         return $this;
     }
@@ -96,8 +92,8 @@ class FormSubmissionFormatter
     {
         $parts = [];
         foreach ($val as $key => $value) {
-            if ($key !== null && $value !== null) {
-                $parts[] = "$key: $value";
+            if ($value !== null) {
+                $parts[] = "{$key}: {$value}";
             }
         }
         return implode(' | ', $parts);
@@ -108,12 +104,12 @@ class FormSubmissionFormatter
      * - If createLink enabled, returns html link for emails and links
      * Used for CSV exports
      */
-    public function getCleanKeyValue()
+    public function getCleanKeyValue(): array
     {
         $data = $this->formData;
 
         $fields = collect($this->form->properties);
-        $removeFields = collect($this->form->removed_properties)->map(function ($field) {
+        $removeFields = collect($this->form->removed_properties)->map(function ($field): array {
             return [
                 ...$field,
                 'removed' => true,
@@ -122,7 +118,7 @@ class FormSubmissionFormatter
         if ($this->showRemovedFields) {
             $fields = $fields->merge($removeFields);
         }
-        $fields = $fields->filter(function ($field) {
+        $fields = $fields->filter(function ($field): bool {
             return !Str::of($field['type'])->startsWith('nf-');
         })->values();
 
@@ -170,15 +166,15 @@ class FormSubmissionFormatter
                     $formId = $this->form->id;
                     $returnArray[$field['name']] = implode(
                         ', ',
-                        collect($data[$field['id']])->filter(function ($file) {
-                            return !is_null($file) && !empty($file);
-                        })->map(function ($file) use ($formId) {
+                        collect($data[$field['id']])->filter(function ($file): bool {
+                            return $file !== null && !empty($file);
+                        })->map(function ($file) use ($formId): string {
                             return $this->getFileUrl($formId, $file);
                         })->toArray()
                     );
                 } else {
                     $formId = $this->form->id;
-                    $returnArray[$field['name']] = collect($data[$field['id']])->map(function ($file) use ($formId) {
+                    $returnArray[$field['name']] = collect($data[$field['id']])->map(function ($file) use ($formId): array {
                         return [
                             'file_url' => $this->getFileUrl($formId, $file),
                             'file_name' => $file,
@@ -200,7 +196,7 @@ class FormSubmissionFormatter
      * Return a list of fields, with a filled value attribute.
      * Used for humans.
      */
-    public function getFieldsWithValue()
+    public function getFieldsWithValue(): array
     {
         $data = $this->formData;
         $fields = $this->form->properties;
@@ -256,7 +252,7 @@ class FormSubmissionFormatter
             } elseif (in_array($field['type'], ['files', 'signature'])) {
                 if ($this->outputStringsOnly) {
                     $formId = $this->form->id;
-                    $emailData = collect($data[$field['id']])->map(function ($file) use ($formId) {
+                    $emailData = collect($data[$field['id']])->map(function ($file) use ($formId): array {
                         $displayName = $this->getFileDisplayName($file);
 
                         return [
@@ -272,7 +268,7 @@ class FormSubmissionFormatter
                     })->toArray();
 
                     if ($this->createLinks) {
-                        $field['value'] = implode('<br>', collect($emailData)->map(function ($file) {
+                        $field['value'] = implode('<br>', collect($emailData)->map(function ($file): string {
                             $icon = $file['is_image'] ? '🖼️' : '📎';
 
                             return $this->buildSafeHtmlLink(
@@ -287,7 +283,7 @@ class FormSubmissionFormatter
                     $field['email_data'] = $emailData;
                 } else {
                     $formId = $this->form->id;
-                    $field['value'] = collect($data[$field['id']])->map(function ($file) use ($formId) {
+                    $field['value'] = collect($data[$field['id']])->map(function ($file) use ($formId): array {
                         return [
                             'file_url' => $this->getFileUrl($formId, $file),
                             'file_name' => $file,
@@ -397,11 +393,11 @@ class FormSubmissionFormatter
         return e((string) $value);
     }
 
-    private function initIdFormData()
+    private function initIdFormData(): void
     {
         $formProperties = collect($this->form->properties);
         foreach ($this->formData as $key => $value) {
-            $property = $formProperties->first(function ($item) use ($key) {
+            $property = $formProperties->first(function ($item) use ($key): bool {
                 return $item['id'] == $key;
             });
             if ($property) {
@@ -410,22 +406,17 @@ class FormSubmissionFormatter
         }
     }
 
-    private function getFileUrl($formId, $file)
+    private function getFileUrl(int|string|null $formId, string $file): string
     {
-        try {
-            // Use base64url encoding to avoid URL encoding issues with special characters
-            // See: https://github.com/OpnForm/OpnForm/issues/1024
-            $encodedFilename = FilenameUrlEncoder::encode($file);
+        // Use base64url encoding to avoid URL encoding issues with special characters
+        // See: https://github.com/OpnForm/OpnForm/issues/1024
+        $encodedFilename = FilenameUrlEncoder::encode($file);
 
-            return $this->useSignedUrlForFiles ? URL::temporaryPublicSignedRoute(
-                'open.forms.submissions.file',
-                $this->signedFileUrlExpiration ?? now()->addMinutes(self::SIGNED_FILE_URL_EXPIRATION_MINUTES),
-                [$formId, $encodedFilename]
-            ) : route('open.forms.submissions.file', [$formId, $encodedFilename]);
-        } catch (\Exception $e) {
-            throw $e;
-            return null;
-        }
+        return $this->useSignedUrlForFiles ? URL::temporaryPublicSignedRoute(
+            'open.forms.submissions.file',
+            $this->signedFileUrlExpiration ?? now()->addMinutes(self::SIGNED_FILE_URL_EXPIRATION_MINUTES),
+            [$formId, $encodedFilename]
+        ) : route('open.forms.submissions.file', [$formId, $encodedFilename]);
     }
 
     /**
@@ -433,13 +424,13 @@ class FormSubmissionFormatter
      * Wraps fields containing commas or quotes in double quotes
      * Escapes internal quotes by doubling them
      */
-    private function escapeCsvField($field)
+    private function escapeCsvField(string|int|float|bool|\Stringable|null $field): string
     {
         // Convert to string if not already
         $field = (string) $field;
 
         // If field contains comma, double quote, or newline, wrap in quotes
-        if (strpos($field, ',') !== false || strpos($field, '"') !== false || strpos($field, "\n") !== false || strpos($field, "\r") !== false) {
+        if (str_contains($field, ',') || str_contains($field, '"') || str_contains($field, "\n") || str_contains($field, "\r")) {
             // Escape any existing double quotes by doubling them
             $field = str_replace('"', '""', $field);
             // Wrap the entire field in double quotes
@@ -454,6 +445,6 @@ class FormSubmissionFormatter
      */
     private function implodeCsvSafe(array $values): string
     {
-        return implode(',', array_map([$this, 'escapeCsvField'], $values));
+        return implode(',', array_map($this->escapeCsvField(...), $values));
     }
 }

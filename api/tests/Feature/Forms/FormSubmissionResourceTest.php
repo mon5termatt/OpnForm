@@ -3,7 +3,7 @@
 use App\Models\Forms\FormSubmission;
 use Illuminate\Support\Str;
 
-it('sanitizes rich_text and maps files in FormSubmissionResource', function () {
+it('sanitizes rich_text and maps files in FormSubmissionResource', function (): void {
     config()->set('app.url', 'https://forms.example.test');
 
     $user = $this->actingAsUser();
@@ -23,9 +23,9 @@ it('sanitizes rich_text and maps files in FormSubmissionResource', function () {
     $form->properties = array_merge($form->properties, $extra);
     $form->save();
 
-    $rtPayload = "<p onclick=alert(1)><script>alert(1)</script><a href=javascript:alert(1)>bad</a><strong>ok</strong></p>";
+    $rtPayload = '<p onclick=alert(1)><script>alert(1)</script><a href=javascript:alert(1)>bad</a><strong>ok</strong></p>';
     $files = ['example_1.png', 'doc_2.pdf'];
-    $textPayload = "<b>do not execute</b>";
+    $textPayload = '<b>do not execute</b>';
 
     // Create submission directly
     /** @var FormSubmission $submission */
@@ -65,7 +65,7 @@ it('sanitizes rich_text and maps files in FormSubmissionResource', function () {
     expect($data[$textId])->toBe($textPayload);
 });
 
-it('normalizes an encoded legacy file name before exposing its signed URL', function () {
+it('normalizes an encoded legacy file name before exposing its signed URL', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace);

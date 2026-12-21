@@ -6,35 +6,33 @@ use Illuminate\Support\Facades\Http;
 
 uses(\Tests\TestCase::class);
 
-beforeEach(function () {
+beforeEach(function (): void {
     Config::set('services.unsplash.access_key', 'test-unsplash-key');
 });
 
-it('returns null when unsplash response has no results', function () {
+it('returns null when unsplash response has no results', function (): void {
     Http::fake([
         'api.unsplash.com/*' => Http::response(['results' => []]),
     ]);
 
     $job = new GenerateTemplateJob('prompt');
     $method = new ReflectionMethod(GenerateTemplateJob::class, 'getImageCoverUrl');
-    $method->setAccessible(true);
 
     expect($method->invoke($job, 'office workspace'))->toBeNull();
 });
 
-it('returns null when unsplash response is not an array', function () {
+it('returns null when unsplash response is not an array', function (): void {
     Http::fake([
         'api.unsplash.com/*' => Http::response('not-json', 500),
     ]);
 
     $job = new GenerateTemplateJob('prompt');
     $method = new ReflectionMethod(GenerateTemplateJob::class, 'getImageCoverUrl');
-    $method->setAccessible(true);
 
     expect($method->invoke($job, 'office workspace'))->toBeNull();
 });
 
-it('returns a resized image url from unsplash results', function () {
+it('returns a resized image url from unsplash results', function (): void {
     Http::fake([
         'api.unsplash.com/*' => Http::response([
             'results' => [
@@ -46,7 +44,6 @@ it('returns a resized image url from unsplash results', function () {
 
     $job = new GenerateTemplateJob('prompt');
     $method = new ReflectionMethod(GenerateTemplateJob::class, 'getImageCoverUrl');
-    $method->setAccessible(true);
 
     $url = $method->invoke($job, 'office workspace');
 

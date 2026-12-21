@@ -4,17 +4,16 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use Illuminate\Auth\Events\Verified;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Http\JsonResponse;
 
 class VerificationController extends Controller
 {
     /**
      * Create a new controller instance.
-     *
-     * @return void
      */
     public function __construct()
     {
@@ -23,11 +22,8 @@ class VerificationController extends Controller
 
     /**
      * Mark the user's email address as verified.
-     *
-     * @param  \App\User  $user
-     * @return \Illuminate\Http\JsonResponse
      */
-    public function verify(Request $request, User $user)
+    public function verify(Request $request, User $user): JsonResponse
     {
         if (! URL::hasValidSignature($request)) {
             return response()->json([
@@ -41,9 +37,10 @@ class VerificationController extends Controller
             ], 400);
         }
 
-        $user->markEmailAsVerified();
-
-        event(new Verified($user));
+        // The signed link identifies the user even when there is no active session.
+        EmailVerificationRequest::createFrom($request)
+            ->setUserResolver(fn (): User => $user)
+            ->fulfill();
 
         return response()->json([
             'status' => trans('verification.verified'),
@@ -52,16 +49,14 @@ class VerificationController extends Controller
 
     /**
      * Resend the email verification notification.
-     *
-     * @return \Illuminate\Http\JsonResponse
      */
-    public function resend(Request $request)
+    public function resend(Request $request): JsonResponse
     {
         $this->validate($request, ['email' => 'required|email']);
 
         $user = User::where('email', $request->email)->first();
 
-        if (is_null($user)) {
+        if ($user === null) {
             throw ValidationException::withMessages([
                 'email' => [trans('verification.user')],
             ]);

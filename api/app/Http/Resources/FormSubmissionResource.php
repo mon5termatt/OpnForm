@@ -9,19 +9,19 @@ use Stevebauman\Purify\Facades\Purify;
 use App\Service\Forms\SubmissionUrlService;
 
 /**
- * @property array $data
+ * @mixin \App\Models\Forms\FormSubmission
  */
 class FormSubmissionResource extends JsonResource
 {
+    public bool $preserveKeys = true;
     public bool $publiclyAccessed = false;
 
     /**
      * Transform the resource into an array.
      *
      * @param  \Illuminate\Http\Request  $request
-     * @return array|\Illuminate\Contracts\Support\Arrayable|\JsonSerializable
      */
-    public function toArray($request)
+    public function toArray($request): array
     {
         // Single-pass transform: files/signatures → signed URLs, rich_text → purified HTML
         $this->transformDataByFieldTypes();
@@ -37,7 +37,7 @@ class FormSubmissionResource extends JsonResource
         ];
 
         $attribution = ($this->meta ?? [])['attribution'] ?? null;
-        if (is_array($attribution) && !empty($attribution)) {
+        if (is_array($attribution) && $attribution !== []) {
             $privateData['meta'] = ['attribution' => $attribution];
         }
 
@@ -47,13 +47,13 @@ class FormSubmissionResource extends JsonResource
         ], ($this->publiclyAccessed) ? [] : $privateData);
     }
 
-    public function publiclyAccessed($publiclyAccessed = true)
+    public function publiclyAccessed($publiclyAccessed = true): static
     {
         $this->publiclyAccessed = $publiclyAccessed;
         return $this;
     }
 
-    private function addExtraData()
+    private function addExtraData(): void
     {
         $extraData = [
             'status' => $this->status,
@@ -65,7 +65,7 @@ class FormSubmissionResource extends JsonResource
             $extraData['ip_address'] = $this->meta['ip_address'] ?? null;
         }
 
-        $this->data = array_merge($this->data, $extraData);
+        $this->data = array_replace($this->data, $extraData);
     }
 
     /**
@@ -79,7 +79,7 @@ class FormSubmissionResource extends JsonResource
         foreach ($formFields as $field) {
             $fieldId = $field['id'] ?? null;
             $type = $field['type'] ?? null;
-            if (!$fieldId || !array_key_exists($fieldId, $data)) {
+            if ($fieldId === null || $fieldId === '' || !array_key_exists($fieldId, $data)) {
                 continue;
             }
 
@@ -89,8 +89,8 @@ class FormSubmissionResource extends JsonResource
             if (in_array($type, ['files', 'signature'], true) && !empty($value)) {
                 $fileItems = is_array($value) ? $value : [$value];
                 $mapped = collect($fileItems)
-                    ->filter(fn ($file) => !is_null($file) && $file !== '')
-                    ->map(function ($file) {
+                    ->filter(fn ($file): bool => $file !== null && $file !== '')
+                    ->map(function ($file): array {
                         $file = (string) $file;
                         if (FilenameUrlEncoder::isEncoded($file)) {
                             $file = FilenameUrlEncoder::decode($file);

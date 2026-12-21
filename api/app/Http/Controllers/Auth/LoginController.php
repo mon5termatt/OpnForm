@@ -10,6 +10,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Foundation\Auth\AuthenticatesUsers;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Http\JsonResponse;
 
 class LoginController extends Controller
 {
@@ -20,20 +21,16 @@ class LoginController extends Controller
 
     /**
      * Create a new controller instance.
-     *
-     * @return void
      */
-    public function __construct(private OidcLinkService $oidcLinkService)
+    public function __construct(private readonly OidcLinkService $oidcLinkService)
     {
         $this->middleware('guest')->except('logout');
     }
 
     /**
      * Attempt to log the user into the application.
-     *
-     * @return bool
      */
-    protected function attemptLogin(Request $request)
+    protected function attemptLogin(Request $request): bool
     {
         // Block password-based login if OIDC force_login is enabled
         if (config('oidc.force_login', false)) {
@@ -49,7 +46,7 @@ class LoginController extends Controller
         }
 
         // Only set custom TTL if remember me is checked
-        $guard = $this->guard();
+        $guard = jwt_guard();
 
         if ($request->remember) {
             // Use the extended TTL from config for "Remember me"
@@ -62,7 +59,7 @@ class LoginController extends Controller
             return false;
         }
 
-        $user = $this->guard()->user();
+        $user = $guard->user();
         if ($user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail()) {
             return false;
         }
@@ -99,10 +96,8 @@ class LoginController extends Controller
 
     /**
      * Get the needed authorization credentials from the request.
-     *
-     * @return array
      */
-    protected function credentials(Request $request)
+    protected function credentials(Request $request): array
     {
         return [
             $this->username() => strtolower($request->get($this->username())),
@@ -113,30 +108,26 @@ class LoginController extends Controller
     /**
      * Send the response after the user was authenticated.
      * Override to use centralized logic that handles 2FA and blocked user checks.
-     *
-     * @return \Illuminate\Http\JsonResponse
      */
-    protected function sendLoginResponse(Request $request)
+    protected function sendLoginResponse(Request $request): JsonResponse
     {
         $this->clearLoginAttempts($request);
 
-        $user = $this->guard()->user();
+        /** @var \Tymon\JWTAuth\JWTGuard $guard */
+        $guard = $this->guard();
 
-        // traitSendLoginResponse() automatically handles 2FA check and blocked user check
-        return $this->traitSendLoginResponse($user, [
+        return $this->traitSendLoginResponse($guard->user(), [
             'method' => 'password',
             'remember' => $request->remember ?? false,
-        ]);
+        ], attemptGuard: $guard);
     }
 
     /**
      * Get the failed login response instance.
      *
-     * @return \Illuminate\Http\JsonResponse
-     *
      * @throws \Illuminate\Validation\ValidationException
      */
-    protected function sendFailedLoginResponse(Request $request)
+    protected function sendFailedLoginResponse(Request $request): never
     {
         $user = $this->guard()->user();
         if ($user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail()) {
@@ -159,7 +150,7 @@ class LoginController extends Controller
     /**
      * Customize throttling to be per-credential (email) instead of IP-based, to avoid X-Forwarded-For spoofing bypasses.
      */
-    protected function throttleKey(Request $request)
+    protected function throttleKey(Request $request): string
     {
         $email = strtolower((string) $request->input($this->username()));
         return 'login:' . sha1($email !== '' ? $email : 'unknown');
@@ -167,10 +158,8 @@ class LoginController extends Controller
 
     /**
      * Log the user out of the application.
-     *
-     * @return \Illuminate\Http\Response
      */
-    public function logout(Request $request)
+    public function logout(Request $request): JsonResponse
     {
         $this->guard()->logout();
 

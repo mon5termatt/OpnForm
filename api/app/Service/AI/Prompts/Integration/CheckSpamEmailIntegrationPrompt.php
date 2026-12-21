@@ -14,7 +14,7 @@ class CheckSpamEmailIntegrationPrompt extends Prompt
     protected ?int $maxTokens = 500;
     protected string $model = 'gpt-5.4-nano';
 
-    public const PROMPT_TEMPLATE = <<<'EOD'
+    public const string PROMPT_TEMPLATE = <<<'EOD'
         Analyze this email notification integration for spam/phishing or unrelated content.
 
         <emailIntegration>
@@ -139,7 +139,7 @@ class CheckSpamEmailIntegrationPrompt extends Prompt
 
         // Check if title is the default contact form title and description is empty/default
         $isDefaultTitle = $form->title === 'Contact Form' || $form->title === 'Untitled Form';
-        $hasNoDescription = empty($form->description) || $form->description === '';
+        $hasNoDescription = empty($form->description);
 
         // Check if form has very few fields (just the default ones)
         $defaultFieldCount = (new FormSpamContentAnalyzer())->activeInputFieldCount($form) <= 4;
@@ -161,7 +161,7 @@ class CheckSpamEmailIntegrationPrompt extends Prompt
         }
 
         // Only mention if user was recently manually unblocked
-        if (!is_null($lastBlock['unblocked_by']) && !is_null($lastBlock['unblocked_at'])) {
+        if ($lastBlock['unblocked_by'] !== null && $lastBlock['unblocked_at'] !== null) {
             $daysSinceUnblock = \Carbon\Carbon::parse($lastBlock['unblocked_at'])->diffInDays(now());
 
             if ($daysSinceUnblock <= 30) {

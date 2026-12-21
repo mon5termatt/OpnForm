@@ -4,7 +4,7 @@ namespace App\Service\Formulas;
 
 class Lexer
 {
-    private string $input;
+    private readonly string $input;
     private int $position = 0;
     private array $tokens = [];
 
@@ -54,7 +54,7 @@ class Lexer
 
     private function isWhitespace(?string $char): bool
     {
-        return $char === ' ' || $char === "\t" || $char === "\n" || $char === "\r";
+        return in_array($char, [' ', "\t", "\n", "\r"], true);
     }
 
     private function skipWhitespace(): void
@@ -64,20 +64,22 @@ class Lexer
         }
     }
 
+    private function consumeDigits(): void
+    {
+        while ($this->isDigit($this->peek())) {
+            $this->advance();
+        }
+    }
+
     private function readNumber(): Token
     {
         $start = $this->position;
-
-        while (!$this->isAtEnd() && $this->isDigit($this->peek())) {
-            $this->advance();
-        }
+        $this->consumeDigits();
 
         // Check for decimal part
-        if (!$this->isAtEnd() && $this->peek() === '.' && $this->isDigit($this->peekNext())) {
+        if ($this->peek() === '.' && $this->isDigit($this->peekNext())) {
             $this->advance(); // consume '.'
-            while (!$this->isAtEnd() && $this->isDigit($this->peek())) {
-                $this->advance();
-            }
+            $this->consumeDigits();
         }
 
         $value = (float) substr($this->input, $start, $this->position - $start);

@@ -1,10 +1,11 @@
 <?php
 
 use App\Models\Forms\FormSubmission;
+use App\Service\Storage\FileUploadPathService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
-it('can submit form partially and complete it later using submission identifier', function () {
+it('can submit form partially and complete it later using submission identifier', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -44,7 +45,29 @@ it('can submit form partially and complete it later using submission identifier'
     expect($submission->data)->toHaveKey(array_key_first($completeData));
 });
 
-it('can update partial submission multiple times', function () {
+it('distinguishes a completed draft from an explicit edit or a new answer', function (): void {
+    $user = $this->actingAsBusinessUser();
+    $form = $this->createForm($user, $this->createUserWorkspace($user), [
+        'enable_partial_submissions' => true,
+        'editable_submissions' => true,
+    ]);
+    $url = route('forms.answer', $form->slug);
+    $answer = $this->generateFormSubmissionData($form);
+    $hash = $this->postJson($url, $answer + ['is_partial' => true])
+        ->assertSuccessful()->json('submission_hash');
+    $this->postJson($url, $answer + ['submission_hash' => $hash])->assertSuccessful();
+
+    $this->postJson($url, $answer + ['submission_hash' => $hash])
+        ->assertConflict()
+        ->assertJsonPath('code', 'draft_completed');
+    $this->postJson($url, $answer + ['submission_id' => $hash])->assertSuccessful();
+    expect($form->submissions()->count())->toBe(1);
+
+    $this->postJson($url, $answer)->assertSuccessful();
+    expect($form->submissions()->count())->toBe(2);
+});
+
+it('can update partial submission multiple times', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -76,7 +99,7 @@ it('can update partial submission multiple times', function () {
     expect($submission->data[array_key_first($secondData)])->toBe('Second Draft');
 });
 
-it('rejects a partial submission update from a raw numeric submission id', function () {
+it('rejects a partial submission update from a raw numeric submission id', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -111,7 +134,7 @@ it('rejects a partial submission update from a raw numeric submission id', funct
     expect($victimSubmission->data[$nameField['id']])->toBe('VICTIM_CONFIDENTIAL_DATA');
 });
 
-it('rejects a completed submission update from a raw numeric submission id in a partial request', function () {
+it('rejects a completed submission update from a raw numeric submission id in a partial request', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -146,7 +169,7 @@ it('rejects a completed submission update from a raw numeric submission id in a 
     expect($completedSubmission->data[$nameField['id']])->toBe('COMPLETED_ORIGINAL_DATA');
 });
 
-it('calculates stats correctly for partial vs completed submissions', function () {
+it('calculates stats correctly for partial vs completed submissions', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -168,7 +191,7 @@ it('calculates stats correctly for partial vs completed submissions', function (
     expect($form->submissions()->where('status', FormSubmission::STATUS_COMPLETED)->count())->toBe(1);
 });
 
-it('handles file uploads in partial submissions', function () {
+it('handles file uploads in partial submissions', function (): void {
     Storage::fake();
 
     $user = $this->actingAsBusinessUser();
@@ -206,7 +229,7 @@ it('handles file uploads in partial submissions', function () {
     expect(Storage::disk('local')->exists($filePath))->toBeTrue();
 });
 
-it('handles signature field in partial submissions', function () {
+it('handles signature field in partial submissions', function (): void {
     Storage::fake();
 
     $user = $this->actingAsBusinessUser();
@@ -241,7 +264,7 @@ it('handles signature field in partial submissions', function () {
     expect(Storage::disk('local')->exists($filePath))->toBeTrue();
 });
 
-it('requires at least one field with value for partial submission', function () {
+it('requires at least one field with value for partial submission', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -258,7 +281,7 @@ it('requires at least one field with value for partial submission', function () 
         ]);
 });
 
-it('submits as completed when partial feature is disabled', function () {
+it('submits as completed when partial feature is disabled', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
 
@@ -282,7 +305,7 @@ it('submits as completed when partial feature is disabled', function () {
     expect($submission->status)->toBe(FormSubmission::STATUS_COMPLETED);
 });
 
-it('submits as completed on free tier forms', function () {
+it('submits as completed on free tier forms', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
 
@@ -306,7 +329,7 @@ it('submits as completed on free tier forms', function () {
     expect($submission->status)->toBe(FormSubmission::STATUS_COMPLETED);
 });
 
-it('submits as completed on pro tier forms - requires business', function () {
+it('submits as completed on pro tier forms - requires business', function (): void {
     $user = $this->actingAsProUser();
     $workspace = $this->createUserWorkspace($user);
 
@@ -330,7 +353,7 @@ it('submits as completed on pro tier forms - requires business', function () {
     expect($submission->status)->toBe(FormSubmission::STATUS_COMPLETED);
 });
 
-it('allows partial submissions on business tier forms', function () {
+it('allows partial submissions on business tier forms', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -353,7 +376,7 @@ it('allows partial submissions on business tier forms', function () {
     expect($submission->status)->toBe(FormSubmission::STATUS_PARTIAL);
 });
 
-it('allows partial submissions on enterprise tier forms', function () {
+it('allows partial submissions on enterprise tier forms', function (): void {
     $user = $this->actingAsEnterpriseUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -376,11 +399,13 @@ it('allows partial submissions on enterprise tier forms', function () {
     expect($submission->status)->toBe(FormSubmission::STATUS_PARTIAL);
 });
 
-it('cannot revert a completed submission back to partial', function () {
+it('ignores a late autosave without moving uploads or reopening the completed draft', function (bool $editable, bool $matchByEmail): void {
+    Storage::fake();
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
-        'enable_partial_submissions' => true
+        'enable_partial_submissions' => true,
+        'editable_submissions' => $editable,
     ]);
 
     $targetField = collect($form->properties)->where('name', 'Name')->first();
@@ -406,21 +431,40 @@ it('cannot revert a completed submission back to partial', function () {
     expect($submission->status)->toBe(FormSubmission::STATUS_COMPLETED);
     expect($submission->data[$targetField['id']])->toBe('Complete');
 
-    // Step 3: Try to send another partial submission with the same hash
+    // The first autosave can arrive without a hash and still match the completed response.
     $latePartialData = $this->generateFormSubmissionData($form, [$targetField['id'] => 'Late partial update']);
+    $uuid = '550e8400-e29b-41d4-a716-446655440001';
+    $file = 'late_' . $uuid . '.pdf';
+    Storage::put(FileUploadPathService::getTmpFileUploadPath($uuid), 'late upload');
+    $latePartialData[collect($form->properties)->firstWhere('type', 'files')['id']] = [$file];
     $latePartialData['is_partial'] = true;
-    $latePartialData['submission_hash'] = $submissionHash;
+    if ($matchByEmail) {
+        $email = collect($form->properties)->firstWhere('type', 'email')['id'];
+        $form->update(['database_fields_update' => [$email]]);
+        $latePartialData[$email] = $completeData[$email];
+    } else {
+        $latePartialData['submission_hash'] = $submissionHash;
+    }
 
     $this->postJson(route('forms.answer', $form->slug), $latePartialData)
-        ->assertSuccessful();
+        ->assertSuccessful()
+        ->assertJsonPath('submission_hash', $submissionHash);
+
+    Storage::assertExists(FileUploadPathService::getTmpFileUploadPath($uuid));
+    Storage::assertMissing(FileUploadPathService::getFileUploadPath($form->id, $file));
 
     // Verify the completed submission was not overwritten
+    expect($form->submissions()->count())->toBe(1);
     $submission->refresh();
     expect($submission->status)->toBe(FormSubmission::STATUS_COMPLETED);
     expect($submission->data[$targetField['id']])->toBe('Complete');
-});
+})->with([
+    'draft hash' => [false, false],
+    'draft hash with edits enabled' => [true, false],
+    'email match without a hash' => [false, true],
+]);
 
-it('validates required fields when is_partial sent to form without partial submissions', function () {
+it('validates required fields when is_partial sent to form without partial submissions', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -438,7 +482,7 @@ it('validates required fields when is_partial sent to form without partial submi
     ])->assertStatus(422);
 });
 
-it('validates required fields when is_partial sent on free tier form', function () {
+it('validates required fields when is_partial sent on free tier form', function (): void {
     $user = $this->actingAsUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -455,7 +499,7 @@ it('validates required fields when is_partial sent on free tier form', function 
     ])->assertStatus(422);
 });
 
-it('validates required fields when is_partial is false on partial-enabled form', function () {
+it('validates required fields when is_partial is false on partial-enabled form', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [
@@ -472,7 +516,7 @@ it('validates required fields when is_partial is false on partial-enabled form',
     ])->assertStatus(422);
 });
 
-it('stores completed submission when is_partial is string false on partial-enabled form', function () {
+it('stores completed submission when is_partial is string false on partial-enabled form', function (): void {
     $user = $this->actingAsBusinessUser();
     $workspace = $this->createUserWorkspace($user);
     $form = $this->createForm($user, $workspace, [

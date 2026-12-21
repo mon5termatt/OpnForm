@@ -15,7 +15,7 @@ class GenerateFormulaPrompt extends Prompt
 
     protected string $model = 'gpt-5.4-mini';
 
-    public const PROMPT_TEMPLATE = <<<'EOD'
+    public const string PROMPT_TEMPLATE = <<<'EOD'
         Generate a formula for a computed variable based on the user's requirement.
 
         <requirement>
@@ -190,11 +190,11 @@ class GenerateFormulaPrompt extends Prompt
             }
         }
 
-        if (empty($nameToId)) {
+        if ($nameToId === []) {
             return $formula;
         }
 
-        return preg_replace_callback('/\{([^}]+)\}/', function (array $matches) use ($nameToId) {
+        return preg_replace_callback('/\{([^}]+)\}/', function (array $matches) use ($nameToId): string {
             $name = trim($matches[1]);
             $id = $nameToId[strtolower($name)] ?? null;
 
@@ -204,7 +204,7 @@ class GenerateFormulaPrompt extends Prompt
 
     private function buildValidatorFields(): array
     {
-        return array_map(fn ($f) => [
+        return array_map(fn ($f): array => [
             'id' => $f['id'] ?? $f['name'] ?? '',
             'name' => $f['name'] ?? '',
             'type' => $f['type'] ?? 'text',
@@ -213,7 +213,7 @@ class GenerateFormulaPrompt extends Prompt
 
     private function buildValidatorVariables(): array
     {
-        return array_map(fn ($v) => [
+        return array_map(fn ($v): array => [
             'id' => $v['id'] ?? $v['name'] ?? '',
             'name' => $v['name'] ?? '',
         ], $this->computedVariables);
@@ -221,7 +221,7 @@ class GenerateFormulaPrompt extends Prompt
 
     private function formatFields(): string
     {
-        if (empty($this->fields)) {
+        if ($this->fields === []) {
             return 'No form fields available';
         }
 
@@ -229,7 +229,7 @@ class GenerateFormulaPrompt extends Prompt
         foreach ($this->fields as $field) {
             $name = $field['name'] ?? 'Unnamed field';
             $type = $field['type'] ?? 'unknown';
-            $lines[] = "- {" . $name . "} (type: {$type})";
+            $lines[] = '- {' . $name . "} (type: {$type})";
         }
 
         return implode("\n", $lines);
@@ -237,14 +237,14 @@ class GenerateFormulaPrompt extends Prompt
 
     private function formatComputedVariables(): string
     {
-        if (empty($this->computedVariables)) {
+        if ($this->computedVariables === []) {
             return 'No other computed variables available';
         }
 
         $lines = ['Use these exact mentions in the formula:'];
         foreach ($this->computedVariables as $variable) {
             $name = $variable['name'] ?? 'Unnamed variable';
-            $lines[] = "- {" . $name . "}";
+            $lines[] = '- {' . $name . '}';
         }
 
         return implode("\n", $lines);
@@ -297,7 +297,7 @@ class GenerateFormulaPrompt extends Prompt
             'JOIN(array, separator)' => 'Join array into text',
         ];
 
-        $available = array_flip(array_map('strtoupper', FunctionRegistry::getAll()));
+        $available = array_flip(array_map(strtoupper(...), FunctionRegistry::getAll()));
         $lines = [];
 
         foreach ($signatures as $signature => $description) {
